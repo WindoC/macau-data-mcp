@@ -24,10 +24,10 @@ https://macau-data-mcp.fastmcp.app/mcp
 
 ## 從 PyPI 安裝
 
-安裝 `uv` 後，用以下指令從 PyPI 安裝 `0.1.2` 並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/0.1.2/)
+安裝 `uv` 後，用以下指令從 PyPI 安裝 `0.1.3` 並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/0.1.3/)
 
 ```powershell
-uvx --python 3.12 macau-data-mcp@0.1.2
+uvx --python 3.12 macau-data-mcp@0.1.3
 ```
 
 如已用 GitHub Release 版登記 `macau-data`，切換至 PyPI 版前可先移除原有登記。
@@ -35,25 +35,25 @@ uvx --python 3.12 macau-data-mcp@0.1.2
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.2
+codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.3
 codex mcp get macau-data
 ```
 
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.2
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.3
 claude mcp get macau-data
 ```
 
 ## 從 GitHub Release 安裝
 
-安裝 `uv` 和 Git，並確認終端機可執行 `uvx`。以下指令會從 GitHub 的 `v0.1.2` 標籤安裝 Macau Data MCP，並以 STDIO 啟動。`uv` 會按需取得 Python 3.12 和套件依賴，無需先 clone 專案或自行提供 API key。首次安裝需要連線到 GitHub 和 PyPI，查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.2)
+安裝 `uv` 和 Git，並確認終端機可執行 `uvx`。以下指令會從 GitHub 的 `v0.1.3` 標籤安裝 Macau Data MCP，並以 STDIO 啟動。`uv` 會按需取得 Python 3.12 和套件依賴，無需先 clone 專案或自行提供 API key。首次安裝需要連線到 GitHub 和 PyPI，查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.3)
 
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.2 macau-data-mcp
+codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.3 macau-data-mcp
 codex mcp get macau-data
 ```
 
@@ -62,7 +62,7 @@ codex mcp get macau-data
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.2 macau-data-mcp
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.3 macau-data-mcp
 claude mcp get macau-data
 ```
 
@@ -109,9 +109,9 @@ HTTP 啟動器綁定 loopback，供本機開發及測試。對外部署時需另
 - **澳門總人口、常住人口和外地僱員**。用各自的官方名詞搜尋，核對統計定義與參考期。勞工局部分 API 要求 `year` 和 `month`，例如 `{"year":"2026","month":"09"}`。目錄沒有命中的普查指標可另查官方刊物。
 - **十年工作收入、GDP 與人均 GDP**。針對年度區間用 `params: {"lang":"zh-MO","from_year":2016,"to_year":2025}`，核對回應的 `series.periodType` 及 `series.unit`。年內季度 GDP 可依口徑加總。全年收入中位數查官方年度數字。
 
-`read_dataset` 預設選檔案、API、網址中第一個可用類型。`kind` 和從 1 開始的 `resource` 可指定資源。`where` 以原始欄位名稱作精確比對。每頁預設 25 筆，上限 200 筆及 96 KiB 的記錄內容，用 `next_offset` 續讀。原始回應限制為 32 MiB。即時數據每頁會重新擷取，若單頁可容納目標資料，優先一次取足。
+`read_dataset` 預設選檔案、API、網址中第一個可用類型。`kind` 和從 1 開始的 `resource` 可指定資源。`where` 以原始欄位名稱作精確比對。每頁預設 25 筆，上限 200 筆及 96 KiB 的記錄內容，用 `next_offset` 續讀。原始回應限制為 32 MiB。資料集、資源選項及上游參數一致時，分頁和本地篩選共用快取快照。需要跨頁使用同一快照時，請核對各頁的 `retrieved_at`。
 
-`find_parking` 預設搜尋直線 2 公里內最近的 3 筆，`radius_m` 及 `limit` 可調。工具各擷取一次完整停車場資料及車位資料，按編號合併，按停車場公開座標的直線距離排序。零空位的停車場亦可入選。`updated_at` 是車位記錄的澳門時間。[停車場資料](https://data.gov.mo/Detail?id=ac55c2f1-780a-4dc8-875f-851b2203b706) · [車位資料](https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4)
+`find_parking` 預設搜尋直線 2 公里內最近的 3 筆，`radius_m` 及 `limit` 可調。工具分別快取完整停車場資料及車位資料，按編號合併，按停車場公開座標的直線距離排序。零空位的停車場亦可入選。`updated_at` 是車位記錄的澳門時間。[停車場資料](https://data.gov.mo/Detail?id=ac55c2f1-780a-4dc8-875f-851b2203b706) · [車位資料](https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4)
 
 `space_type` 預設為 `any`，包括未報數量或暫停發布的停車場。可指定 `car`（來源汽車欄）、`light_car`（有輕型汽車收費資料的場地）、`motorcycle`、`electric_car`、`electric_motorcycle` 或 `accessible`。例如 `{"place":"氹仔客運碼頭","space_type":"motorcycle"}` 會列出有發布電單車空位數量的場地，數量為零亦可入選。每筆的 `available_spaces_by_type` 列出五類數量，`0` 表示零空位，`null` 表示沒有可用的發布數量。選定類別時，`available_spaces` 顯示該類數量。`any` 的 `available_spaces` 為 `null`，各類數字分開使用。
 
@@ -123,9 +123,13 @@ Excel 以第一個非空白列作表頭，`sheet` 可選取工作表。ZIP 回�
 
 此版本可讀取不需平台登入的政府 HTTPS 資源。來源授權、欄位和統計口徑依資料集而異。
 
+## 資料時效
+
+目錄搜尋、原始資源和車位空位預設快取 10 分鐘，資料集詳情 1 小時，巴士索引 6 小時，停車場基本資料 24 小時。快取命中時保留原始擷取時間 `retrieved_at`。回答車位空位問題時，以記錄的 `updated_at` 為澳門時間的觀察時間。[快取欄位及環境設定](docs/architecture.md#快取)
+
 ## 巴士搜尋 POC
 
-每次使用同一份官方 ZIP 建立站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名、站牌，以及 WebServices 版 `BUS_STOP.dbf` 的澳門方格網 X/Y（米）。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+兩個巴士工具共用同一份官方 ZIP 建立的站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名、站牌，以及 WebServices 版 `BUS_STOP.dbf` 的澳門方格網 X/Y（米）。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
 
 `find_bus_routes` 精確比對站名或編號，無精確匹配時用站名開頭並列出實際匹配的站牌。每程上車站序須早於下車站序，循環線只搜尋官方資料已有的站序。POC 只接駁相同 `POLE_ID`，跨站牌步行、任意地名定位、班次及等車時間有待接入相應資料。結果附 ZIP 成員、平台更新及擷取時間。
 

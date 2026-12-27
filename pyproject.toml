@@ -1,6 +1,6 @@
 [project]
 name = "macau-data-mcp"
-version = "0.1.2"
+version = "0.1.3"
 description = "Read-only MCP tools for Macau government open data"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -26,4 +26,4 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["macau_data_mcp", "bus_routes", "dataset_records", "fetch_dataset", "search_datasets"]
+py-modules = ["macau_data_mcp", "macau_cache", "bus_routes", "dataset_records", "fetch_dataset", "search_datasets"]

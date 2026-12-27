@@ -71,3 +71,9 @@ MCP `read_dataset` 共用以上取得流程，將原始內容轉為具分頁上�
 - 「公共巴士站總數」的 XLSX 以空白列開頭。跳過空白列後，欄名為 `year`、`item`、`subitem`、`amount`、`month`。MCP 以 `where: {"year":2026,"month":3}` 取得 `amount: 450`。[公共巴士站總數](https://data.gov.mo/Detail?id=08767a5c-3550-481d-b0d7-e72c55098f63)
 - 「巴士路線資料」的 ZIP 中有 `BUS_ROUTE_SEQ.xls`、`BUS_POLE.dbf` 及其他資料表。檔名唯一時可直接用作 `archive_member`，重名時使用完整路徑。站點屬性依同名 `.cpg` 解碼，這份官方樣本使用 UTF-8。
 - 經專案 MCP 搜尋後讀取兩張表。1 號線有 212 筆站點及路段資料，依 `ROUTE_ID` 和 `DIRECTION` 分組，保留有 `POLE_ID` 的列並按數字 `SEQ` 排序。與站點表核對 `POLE_ID` 及 `SID` 後，關閘往媽閣有 16 站，媽閣往關閘有 13 站。目錄最後更新為 2026-12-15。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+
+## Phase 3 快取驗證
+
+2026-12-28 01:11 澳門時間，以本機 STDIO 初始化並列出七個工具，再向政府端點呼叫資料工具。重複的搜尋及詳情查詢命中快取。車位 XML 的第二頁沿用第一頁的 `retrieved_at`（2026-12-27 17:11:10 UTC），回傳不同記錄。附近停車場再次查詢時，兩份來源均命中快取，其中一筆車位的原始觀察時間為 01:10:18 澳門時間。原有搜尋及擷取 CLI 亦成功讀取官方目錄和根元素為 `CarPark` 的 XML。[停車場資料](https://data.gov.mo/Detail?id=ac55c2f1-780a-4dc8-875f-851b2203b706) · [車位資料](https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4)
+
+先查 1 號線站序，再查相鄰站牌的直達行程，兩個工具共用擷取於 2026-12-27 17:11:11 UTC 的索引。官方目錄時間為 2026-12-15 01:00:04，資料範圍為靜態站序。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
