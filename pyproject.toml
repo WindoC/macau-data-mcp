@@ -2,7 +2,10 @@
 name = "macau-data-mcp"
 version = "0.1.0"
 description = "Read-only MCP tools for Macau government open data"
+readme = "README.md"
 requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
 dependencies = [
     "fastmcp>=3.4.8,<4",
     "openpyxl>=3.1.5,<4",
@@ -13,6 +16,10 @@ dependencies = [
 
 [project.scripts]
 macau-data-mcp = "macau_data_mcp:main"
+
+[project.urls]
+Repository = "https://github.com/WindoC/macau-data-mcp"
+Issues = "https://github.com/WindoC/macau-data-mcp/issues"
 
 [build-system]
 requires = ["setuptools>=77"]
