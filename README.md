@@ -14,6 +14,14 @@ Macau Data MCP lets agents search Macau government open data, check what dataset
 | `find_bus_routes` | Find direct journeys and transfers at the same stop pole using stop names or pole codes |
 | `get_bus_route_stops` | List the full stop sequence, pole codes, and Macau Grid coordinates by route and direction |
 
+## Connect to the hosted server
+
+For a client that supports remote Streamable HTTP, use this MCP server URL and select **No authentication** if prompted. [FastMCP Gateway endpoint](https://macau-data-mcp.fastmcp.app/mcp)
+
+```text
+https://macau-data-mcp.fastmcp.app/mcp
+```
+
 ## Install from PyPI
 
 After installing `uv`, use the commands below to install `0.1.2` from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/0.1.2/)
@@ -84,7 +92,7 @@ For clients that support `mcpServers`, use the example below and replace `<PROJE
 }
 ```
 
-For Streamable HTTP clients, start the local endpoint at `http://127.0.0.1:8000/mcp`.
+For local Streamable HTTP testing, start the endpoint at `http://127.0.0.1:8000/mcp`.
 
 ```powershell
 uv run --locked macau-data-mcp --transport http --port 8000

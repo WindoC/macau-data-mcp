@@ -6,7 +6,9 @@
 2. `get_dataset_info` 用 `/datadir/detail/{id}`、網址清單及個別 API 說明補充詳情。工具回傳統計範圍、欄位和可選資源。資源識別碼與資料集 UUID 各有用途。
 3. `read_dataset` 按資源類型解析 HTTP 方法、地址、參數及所需授權，共用既有 HTTPS 讀取流程。MCP 支援有界的 JSON、XML、XLS、XLSX、UTF-8 CSV 及 ZIP 內的表格與 DBF 屬性，回傳來源、目錄更新時間和實際取得時間。[資源實測](resource-access.md)
 
-FastMCP 提供 stdio 和本機 Streamable HTTP。資料源擷取限制於政府 HTTPS 網域及同樣符合限制的重新導向。對公眾開放的 APPCODE 由官網詳情按需取得。Agent 可合併多個資料集及引用部門刊物，應保留每個數值的來源、統計期間和單位。現階段元資料直接讀官方目錄，後續可依搜尋覆蓋率和存取成本評估集中索引。
+FastMCP 提供本機 stdio 和 Streamable HTTP。遠端客戶端可透過 FastMCP Gateway 連接公開 Streamable HTTP 端點。 [公開 MCP 端點](https://macau-data-mcp.fastmcp.app/mcp)
+
+資料源擷取限制於政府 HTTPS 網域及同樣符合限制的重新導向。對公眾開放的 APPCODE 由官網詳情按需取得。Agent 可合併多個資料集及引用部門刊物，應保留每個數值的來源、統計期間和單位。現階段元資料直接讀官方目錄，後續可依搜尋覆蓋率和存取成本評估集中索引。
 
 ## 交通查詢
 

@@ -14,6 +14,14 @@
 | `find_bus_routes` | 用站名或站牌編號找直達及同站牌轉車方案 |
 | `get_bus_route_stops` | 按路線及方向列出完整站序、站牌編號及澳門方格網座標 |
 
+## 連接公開伺服器
+
+支援遠端 Streamable HTTP 的客戶端可使用以下 MCP 伺服器網址。若客戶端要求選擇驗證方式，請選擇**無需驗證**。 [FastMCP Gateway 端點](https://macau-data-mcp.fastmcp.app/mcp)
+
+```text
+https://macau-data-mcp.fastmcp.app/mcp
+```
+
 ## 從 PyPI 安裝
 
 安裝 `uv` 後，用以下指令從 PyPI 安裝 `0.1.2` 並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/0.1.2/)
@@ -84,7 +92,7 @@ Codex 專案設定已放在 [`.codex/config.toml`](.codex/config.toml)。在此�
 }
 ```
 
-若客戶端使用 Streamable HTTP，可啟動本機端點 `http://127.0.0.1:8000/mcp`。
+在本機測試 Streamable HTTP 時，可啟動本機端點 `http://127.0.0.1:8000/mcp`。
 
 ```powershell
 uv run --locked macau-data-mcp --transport http --port 8000
