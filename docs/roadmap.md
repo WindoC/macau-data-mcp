@@ -5,7 +5,7 @@
 - 研究各類篩選複選的交集或聯集語義、分頁排序的穩定性、刪除或下架項目的表現。
 - 已驗證三種公開原始資源的讀取，涵蓋 JSON API、XLSX 檔案和 XML 網址。三個樣本的目錄 JSON 可省略 `token`，公開 API 樣本須帶詳情提供的 `APPCODE`。[原始數據取得實測](resource-access.md)
 - 已用同一 UUID 命令列入口實測三類資源，並驗證 API 參數、原始檔儲存及網址資源選擇。[最小 PoC](resource-access.md#最小-poc)
-- 已加入 FastMCP server，提供搜尋、詳情、資料讀取及 Agent 操作說明，可在本機透過 stdio 或 Streamable HTTP 使用。[MCP 工具](../README.md)
+- 已加入 FastMCP server，提供搜尋、詳情、資料讀取及 Agent 操作說明，可在本機透過 stdio 或 Streamable HTTP 使用。[MCP 工具](../README_CN.md)
 - 已驗證巴士站 XLSX 跳過開頭空白列後可按原欄名篩選，並從巴士路線 ZIP 的 XLS 站序和 DBF 站名還原 1 號巴士雙向站序。後續可驗證更多來源的授權差異及地理圖形格式。
 - 已實測 `find_parking` 按座標排序公共停車場並顯示各類空位，以及 `find_bus_routes` 和 `get_bus_route_stops` 的直達、同站牌轉車、附近上落車站與完整站序查詢。[停車場測試題目](parking-test-questions.md) · [巴士路線測試題目](bus-route-test-questions.md) · [驗收紀錄](mcp-acceptance-2026-12-26.md)
 - 核對更新時間與原始內容的關係，確認自動查詢的頻率限制及資源存取條件。

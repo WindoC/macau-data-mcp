@@ -64,7 +64,7 @@ python fetch_dataset.py 070f7d9b-f734-4269-841c-0859912a5b15 --kind url --resour
 
 以上 PowerShell 7 命令已驗證年份篩選得到 12 筆、原始檔案大小與摘要一致，以及第二個網址的中文 XML 可解析。摘要包含來源和 UTC 取得時間。PoC 以單次 32 MiB 為上限，API 路徑支援 GET 查詢參數及 POST JSON，內容檢查已覆蓋本次取得的 JSON、XLSX 和 XML。
 
-MCP `read_dataset` 共用以上取得流程，將原始內容轉為具分頁上限的記錄，並回傳統計週期、單位和來源。`get_dataset_info` 提供資源和 API 參數。兩種命令列 PoC 仍可直接執行。[MCP 啟動與用法](../README.md)
+MCP `read_dataset` 共用以上取得流程，將原始內容轉為具分頁上限的記錄，並回傳統計週期、單位和來源。`get_dataset_info` 提供資源和 API 參數。兩種命令列 PoC 仍可直接執行。[MCP 啟動與用法](../README_CN.md)
 
 ## 巴士工作簿及路線 ZIP
 
