@@ -16,10 +16,10 @@ Macau Data MCP lets agents search Macau government open data, check what dataset
 
 ## Install from PyPI
 
-After installing `uv`, use the commands below to install `0.1.1` from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/0.1.1/)
+After installing `uv`, use the commands below to install `0.1.2` from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/0.1.2/)
 
 ```powershell
-uvx --python 3.12 macau-data-mcp@0.1.1
+uvx --python 3.12 macau-data-mcp@0.1.2
 ```
 
 If you previously registered `macau-data` using the GitHub Release, you can remove that registration before switching to the PyPI version.
@@ -27,25 +27,25 @@ If you previously registered `macau-data` using the GitHub Release, you can remo
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.1
+codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.2
 codex mcp get macau-data
 ```
 
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.1
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.2
 claude mcp get macau-data
 ```
 
 ## Install from a GitHub Release
 
-Install `uv` and Git and make sure `uvx` is available in your terminal. The commands below install Macau Data MCP from the GitHub `v0.1.0` tag and start it over STDIO. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to clone the repository or supply an API key. The first installation requires access to GitHub and PyPI. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.0)
+Install `uv` and Git and make sure `uvx` is available in your terminal. The commands below install Macau Data MCP from the GitHub `v0.1.2` tag and start it over STDIO. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to clone the repository or supply an API key. The first installation requires access to GitHub and PyPI. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.2)
 
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.0 macau-data-mcp
+codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.2 macau-data-mcp
 codex mcp get macau-data
 ```
 
@@ -54,7 +54,7 @@ Open a new Codex session to use the server. [Codex MCP configuration](https://le
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.0 macau-data-mcp
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.2 macau-data-mcp
 claude mcp get macau-data
 ```
 
@@ -69,7 +69,7 @@ uv sync --locked
 uv run --locked macau-data-mcp --transport stdio
 ```
 
-The repository includes a Codex project configuration that starts `macau-data` over STDIO when you open a new trusted Codex session in this project. Run `codex mcp get macau-data` from the repository root to check the configuration. [`.codex/config.toml`](.codex/config.toml) · [Codex project settings](https://developers.openai.com/zh-Hans/docs/config-file/config-basic)
+The repository includes a Codex project configuration that starts `macau-data` over STDIO when you open a new trusted Codex session in this project. Run `codex mcp get macau-data` from the repository root to check the configuration. [`.codex/config.toml`](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/.codex/config.toml) · [Codex project settings](https://developers.openai.com/zh-Hans/docs/config-file/config-basic)
 
 For clients that support `mcpServers`, use the example below and replace `<PROJECT_DIR>` with the absolute path to the repository root.
 
@@ -136,12 +136,12 @@ python fetch_dataset.py ea50a770-cc35-47cc-a3ba-7f60092d4bc4
 
 Run the local regression suite with `uv run --locked python -m unittest discover -s tests`. Open a separate Codex session to test the registered MCP server with either question set below.
 
-- [Car park search test questions](docs/parking-test-questions.md)
-- [Bus route search test questions](docs/bus-route-test-questions.md)
-- [Previous acceptance test results](docs/mcp-acceptance-2026-12-26.md)
+- [Car park search test questions](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/docs/parking-test-questions.md)
+- [Bus route search test questions](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/docs/bus-route-test-questions.md)
+- [Previous acceptance test results](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/docs/mcp-acceptance-2026-12-26.md)
 
 ## Other project documentation
 
-- [Catalogue research and search tests](docs/research.md)
-- [Data resources and retrieval tests](docs/resource-access.md)
-- [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)
+- [Catalogue research and search tests](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/docs/research.md)
+- [Data resources and retrieval tests](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/docs/resource-access.md)
+- [Architecture](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/docs/architecture.md) · [Roadmap](https://github.com/WindoC/macau-data-mcp/blob/v0.1.2/docs/roadmap.md)
