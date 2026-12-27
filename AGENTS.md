@@ -4,6 +4,7 @@
 
 - 使用內建編輯工具修改檔案。網絡查詢保持唯讀。以 `uv sync --locked` 安裝 Python 3.12 以上的專案依賴，變更依賴時一起更新 `uv.lock`。
 - `search_datasets.py` 和 `fetch_dataset.py` 是既有命令列入口。MCP server 在 `macau_data_mcp.py`，共用目錄請求和資源解析。`dataset_records.py` 解析原始回應及產生具上限的記錄頁，`bus_routes.py` 處理巴士站牌索引和路線計算。
+- 公開 MCP 由 FastMCP Gateway 提供。遠端客戶端使用 Streamable HTTP，無需驗證。 [公開 MCP 端點](https://macau-data-mcp.fastmcp.app/mcp)
 - 新增資料集時，優先使用官方 UUID、資源識別碼和欄位資料。Agent 負責理解地名、核對輸入和解釋結果。交通工具以程式計算已支援的資料合併、距離、站序、轉乘及排序。
 - 變更工具時驗證 MCP `initialize`、工具清單、實際調用及原命令列入口。涉及原始 API 時，至少檢查一個對應真實樣本，並記下異常或口徑限制。
 - 重跑交通驗收可各自開啟新會話，先確認工具清單，再以 MCP 逐題執行並記錄來源、資料版本或快照時間。[停車場測試題目](docs/parking-test-questions.md) · [巴士路線測試題目](docs/bus-route-test-questions.md)
