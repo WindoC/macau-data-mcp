@@ -1,0 +1,99 @@
+# Macau Data MCP
+
+讓 Agent 搜尋澳門政府開放數據、核對資料集口徑，再按需讀取原始記錄。沿用 `macau-law-mcp` 的 FastMCP 工具與 Agent 指引做法。數據來自政府平台及資料集指向的澳門政府來源。
+
+| MCP 工具 | 用途 |
+| --- | --- |
+| `how_to` | 取得工具總覽，或以 `tool` 查指定工具的參數、範例、回傳內容及限制 |
+| `search_datasets` | 以關鍵字及條件搜尋官方目錄，取得 UUID、摘要、部門和格式 |
+| `get_dataset_info` | 查資料集定義、欄位和資源，並取得所選 API 的方法和參數 |
+| `read_dataset` | 按 UUID 讀取 JSON、XML、Excel 或 UTF-8 CSV，並可列出 ZIP 內可讀的資料表及讀取 Shapefile 的 DBF 屬性 |
+| `find_parking` | 按距離列出附近的公共停車場，附各類空位、發布狀態、車輛入口及車位更新時間 |
+| `find_bus_routes` | 用站名或站牌編號找直達及同站牌轉車方案 |
+| `get_bus_route_stops` | 按路線及方向列出完整站序、站牌編號及澳門方格網座標 |
+
+## 本機運行
+
+需要 Python 3.12 以上及 `uv`。從專案根目錄執行。
+
+```powershell
+uv sync --locked
+uv run --locked macau-data-mcp --transport stdio
+```
+
+Codex 專案設定已放在 [`.codex/config.toml`](.codex/config.toml)。在此專案開啟新的受信任 Codex 工作階段，`macau-data` 會用 stdio 啟動。可在專案目錄用 `codex mcp get macau-data` 檢查設定。 [Codex 專案設定](https://developers.openai.com/zh-Hans/docs/config-file/config-basic)
+
+例如，支援 `mcpServers` 設定的客戶端可用以下範例，將 `<PROJECT_DIR>` 換成專案根目錄的絕對路徑。
+
+```json
+{
+  "mcpServers": {
+    "macau-data": {
+      "command": "uv",
+      "args": ["--directory", "<PROJECT_DIR>", "run", "--locked", "macau-data-mcp"]
+    }
+  }
+}
+```
+
+若客戶端使用 Streamable HTTP，可啟動本機端點 `http://127.0.0.1:8000/mcp`。
+
+```powershell
+uv run --locked macau-data-mcp --transport http --port 8000
+```
+
+HTTP 啟動器綁定 loopback，供本機開發及測試。對外部署時需另行配置 HTTPS、身份驗證與流量限制。 [FastMCP 傳輸說明](https://gofastmcp.com/docs/getting-started/quickstart)
+
+## Agent 查詢範例
+
+- **想知道工具點用？** 先呼叫 `how_to()` 看工具總覽，再傳入 `{"tool":"find_bus_routes"}` 等工具名稱查詳細說明和可直接使用的範例。
+- **官也街附近仲有冇位泊車？** 呼叫 `find_parking`，傳入 `{"place":"官也街"}`。也可以用 `{"place":"氹仔客運碼頭"}`，或傳入目前位置或目的地的 `latitude`、`longitude`。如要查全個氹仔的原始記錄，可用 `read_dataset` 篩選停車場資料的 `zone_C`，讀齊車位記錄後以 `CP_ID`、`ID` 合併。
+- **關閘去媽閣，除咗 1 號仲有咩車？** 呼叫 `find_bus_routes`，傳入 `{"from_stop":"關閘","to_stop":"媽閣","exclude_routes":["1"],"max_transfers":0}`。省略 `max_transfers` 時可轉車最多兩次。可用 `M1_2` 等站牌編號限定上車點。
+- **1 號巴士由媽閣返關閘經邊啲站？** 呼叫 `get_bus_route_stops`，傳入 `{"route_no":"1","direction":"B"}`。省略方向會按路線 ID 和方向分別列出站序。
+- **澳門總人口、常住人口和外地僱員**。用各自的官方名詞搜尋，核對統計定義與參考期。勞工局部分 API 要求 `year` 和 `month`，例如 `{"year":"2026","month":"09"}`。目錄沒有命中的普查指標可另查官方刊物。
+- **十年工作收入、GDP 與人均 GDP**。針對年度區間用 `params: {"lang":"zh-MO","from_year":2016,"to_year":2025}`，核對回應的 `series.periodType` 及 `series.unit`。年內季度 GDP 可依口徑加總。全年收入中位數查官方年度數字。
+
+`read_dataset` 預設選檔案、API、網址中第一個可用類型。`kind` 和從 1 開始的 `resource` 可指定資源。`where` 以原始欄位名稱作精確比對。每頁預設 25 筆，上限 200 筆及 96 KiB 的記錄內容，用 `next_offset` 續讀。原始回應限制為 32 MiB。即時數據每頁會重新擷取，若單頁可容納目標資料，優先一次取足。
+
+`find_parking` 預設搜尋直線 2 公里內最近的 3 筆，`radius_m` 及 `limit` 可調。工具各擷取一次完整停車場資料及車位資料，按編號合併，按停車場公開座標的直線距離排序。零空位的停車場亦可入選。`updated_at` 是車位記錄的澳門時間。[停車場資料](https://data.gov.mo/Detail?id=ac55c2f1-780a-4dc8-875f-851b2203b706) · [車位資料](https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4)
+
+`space_type` 預設為 `any`，包括未報數量或暫停發布的停車場。可指定 `car`（來源汽車欄）、`light_car`（有輕型汽車收費資料的場地）、`motorcycle`、`electric_car`、`electric_motorcycle` 或 `accessible`。例如 `{"place":"氹仔客運碼頭","space_type":"motorcycle"}` 會列出有發布電單車空位數量的場地，數量為零亦可入選。每筆的 `available_spaces_by_type` 列出五類數量，`0` 表示零空位，`null` 表示沒有可用的發布數量。選定類別時，`available_spaces` 顯示該類數量。`any` 的 `available_spaces` 為 `null`，各類數字分開使用。
+
+`availability_status` 區分有空位（`available`）、已報數量均為零（`no_reported_vacancies`）、沒有可用數量（`unknown`）和暫停發布（`suspended`）。暫停發布時各類數量顯示為 `null`。`parking_within_radius` 為篩選後、套用 `limit` 前的停車場總數，`available_within_radius` 為其中有空位的停車場數。公開車位 API 沒有獨立的重型車空位欄。[車位欄位定義](https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4)
+
+地名目前支援官也街、氹仔客運碼頭及其常用別名。定位採用已核對的旅遊局公開網頁地圖座標。其他地名可傳入已核實的座標。土地工務局另有街道和興趣點查詢的地理資訊應用程式庫，服務端點及安全令牌須申請。[官也街](https://www.macaotourism.gov.mo/zh-hant/sightseeing/other-attractions/rua-do-cunha) · [入境口岸](https://www.macaotourism.gov.mo/zh-hant/travelessential/before-you-travel/ports-of-entry) · [地理資訊應用程式庫申請資料](https://www.dscc.gov.mo/files/applicationForm/MAPAPI_CHT.pdf)
+
+Excel 以第一個非空白列作表頭，`sheet` 可選取工作表。ZIP 回傳分頁的 `members` 清單，`archive_member` 接受清單中的完整路徑或唯一檔名。支援 ZIP 內的 XLS、XLSX、UTF-8 CSV 及 DBF 資料表，展開後整包上限為 128 MiB。Shapefile 的站點、路段等屬性可由 DBF 查詢，地理圖形及座標轉換目前未支援。
+
+此版本可讀取不需平台登入的政府 HTTPS 資源。來源授權、欄位和統計口徑依資料集而異。
+
+## 巴士搜尋 POC
+
+每次使用同一份官方 ZIP 建立站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名、站牌，以及 WebServices 版 `BUS_STOP.dbf` 的澳門方格網 X/Y（米）。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+
+`find_bus_routes` 精確比對站名或編號，無精確匹配時用站名開頭並列出實際匹配的站牌。每程上車站序須早於下車站序，循環線只搜尋官方資料已有的站序。POC 只接駁相同 `POLE_ID`，跨站牌步行、任意地名定位、班次及等車時間有待接入相應資料。結果附 ZIP 成員、平台更新及擷取時間。
+
+乘客使用每程的 `display_label`，例如「50 號往路環市區」。`route_no` 保留公開路線號碼，`direction` 保留 A／B／C 供資料核對。方向由官方路線名稱及站序判定，循環線在可唯一辨認的折返站前後分別顯示方向。未能辨認時，`display_label` 只顯示路線號碼，`passenger_direction` 為 `null`。預設最多列出 5 個不同方案，可同時包括直達和轉車。指定 `max_transfers=0` 時只查直達。
+
+可步行到其他站牌時，傳入 `access_radius_m` 或 `egress_radius_m`，例如 `{"from_stop":"M67_1","to_stop":"T320_1","access_radius_m":250}`。兩端的半徑可獨立設定，預設為 0。工具用澳門方格網座標計算候選站牌與原配對站牌之間的直線距離，按轉車次數、兩端直線距離合計、乘車站數排序。結果的 `access`、`egress` 各附參考站牌及直線距離，實際步行路線和時間需另行核對。對外核對路線、站牌和臨時改道時，只使用交通事務局巴士專頁及該頁連到的官方資料。[交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
+
+## 原有 PoC 命令
+
+```powershell
+python search_datasets.py '車位'
+python fetch_dataset.py ea50a770-cc35-47cc-a3ba-7f60092d4bc4
+```
+
+## 測試與驗收
+
+本機回歸測試用 `uv run --locked python -m unittest discover -s tests`。另開 Codex 會話時，可分別用以下清單測試已登記的 MCP。
+
+- [停車場搜尋測試題目](docs/parking-test-questions.md)
+- [巴士路線搜尋測試題目](docs/bus-route-test-questions.md)
+- [既有驗收紀錄](docs/mcp-acceptance-2026-12-26.md)
+
+## 其他專案文件
+
+- [目錄研究及搜尋實測](docs/research.md)
+- [資料資源及讀取實測](docs/resource-access.md)
+- [設計](docs/architecture.md) · [研究進度](docs/roadmap.md)

@@ -1,0 +1,84 @@
+import unittest
+
+from bus_routes import BusNetwork
+
+
+class BusRouteTest(unittest.TestCase):
+    def setUp(self):
+        stops = ("起點", "轉車站", "另一站", "第二轉車站", "終點", "轉車站")
+        poles = [{"POLE_ID": i, "SID": 2 if i == 6 else i, "P_NAME": name, "NAME": name,
+                  "P_ALIAS": f"M{i}_1", "ALIAS": f"M{2 if i == 6 else i}"}
+                 for i, name in enumerate(stops, 1)]
+        positions = [{"POLE_ID": i, "POINT_X": 20_000 + i, "POINT_Y": 19_000}
+                     for i in range(1, len(stops) + 1)]
+        services = [
+            ("1", "101", "A", [1, None, 2]),
+            ("1", "102", "B", [2, 1]),
+            ("2", "201", "C", [2, 3, 4, 2]),
+            ("3", "301", "A", [4, 5]),
+            ("4", "401", "A", [6, 5]),
+        ]
+        names = {"1": "起點 <==> 轉車站", "2": "轉車站 <==> 第二轉車站", "3": "第二轉車站 <=> 終點"}
+        sequence = [{"ROUTE_NO": number, "ROUTE_ID": route_id, "DIRECTION": direction, "NAME": names.get(number, ""),
+                     "SEQ": str(index * 6), "POLE_ID": pole}
+                    for number, route_id, direction, stops in services
+                    for index, pole in enumerate(stops)]
+        self.network = BusNetwork(reversed(sequence), poles, positions)
+
+    def test_passenger_labels_change_at_the_circular_turnaround(self):
+        outbound, = self.network.journeys((2,), (4,), 0, (), 5)
+        inbound, = self.network.journeys((4,), (2,), 0, (), 5)
+        self.assertEqual(outbound["legs"][0]["display_label"], "2 號往第二轉車站")
+        self.assertEqual(inbound["legs"][0]["display_label"], "2 號往轉車站")
+        self.assertEqual(inbound["legs"][0]["direction"], "C")
+        reverse, = self.network.journeys((2,), (1,), 0, (), 5)
+        self.assertEqual(reverse["legs"][0]["display_label"], "1 號往起點")
+        self.assertEqual(reverse["legs"][0]["direction"], "B")
+
+    def test_default_search_keeps_transfer_options_when_there_is_a_direct_route(self):
+        direct = self.network.journeys((4,), (5,), 1, (), 5)
+        self.assertEqual(direct[0]["legs"][0]["display_label"], "3 號往終點")
+        start = self.network.match_stops("轉車站")
+        options = self.network.journeys(start, (5,), 1, (), 5)
+        self.assertEqual([option["transfers"] for option in options], [0, 1])
+        self.assertEqual(options[0]["legs"][0]["display_label"], "4 號")
+        self.assertIsNone(options[0]["legs"][0]["passenger_direction"])
+
+    def test_route_stops_follow_numeric_sequence_and_direction(self):
+        route, = self.network.route_stops("1", "A")
+        self.assertEqual(route["route_id"], "101")
+        self.assertEqual([stop["code"] for stop in route["stops"]], ["M1_1", "M2_1"])
+        self.assertEqual(route["stops"][0]["macau_grid"], {"x": 20001, "y": 19000})
+        loop, = self.network.route_stops("2", "C")
+        self.assertEqual([stop["pole_id"] for stop in loop["stops"]], [2, 3, 4, 2])
+
+    def test_transfers_only_at_the_same_pole(self):
+        origins = self.network.match_stops("m1_1")
+        destination = self.network.match_stops("終點")
+        self.assertEqual(self.network.match_stops("轉車站"), (2, 6))
+        self.assertEqual(self.network.journeys(origins, destination, 1, (), 5), [])
+        journey, = self.network.journeys(origins, destination, 2, (), 5)
+        self.assertEqual(journey["transfers"], 2)
+        self.assertEqual(journey["stop_count"], 4)
+        self.assertEqual([leg["route_no"] for leg in journey["legs"]], ["1", "2", "3"])
+        self.assertEqual(journey["legs"][0]["alight"], journey["legs"][1]["board"])
+        self.assertEqual(journey["legs"][1]["alight"], journey["legs"][2]["board"])
+        self.assertEqual(self.network.journeys(origins, destination, 2, ("2",), 5), [])
+
+    def test_nearby_boarding_and_alighting_can_enable_a_direct_trip(self):
+        self.assertEqual(self.network.journeys((1,), (5,), 0, (), 5), [])
+        access = self.network.nearby_poles((1,), 1)
+        egress = self.network.nearby_poles((5,), 1)
+        self.assertEqual(access, {2: (1, 1)})
+        self.assertEqual(egress, {4: (1, 5), 6: (1, 5)})
+        journey, = self.network.journeys((1,), (5,), 0, (), 5, access=access, egress=egress)
+        self.assertEqual(journey["transfers"], 0)
+        self.assertEqual(journey["legs"][0]["board"]["code"], "M2_1")
+        self.assertEqual(journey["legs"][0]["alight"]["code"], "M4_1")
+        self.assertEqual(journey["access"]["straight_line_distance_m"], 1)
+        self.assertEqual(journey["egress"]["straight_line_distance_m"], 1)
+
+    def test_circular_route_does_not_wrap_past_end_of_sequence(self):
+        self.assertEqual(self.network.journeys((4,), (3,), 0, (), 5), [])
+        journey, = self.network.journeys((4,), (2,), 0, (), 5)
+        self.assertEqual(journey["stop_count"], 1)

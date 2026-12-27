@@ -1,0 +1,22 @@
+[project]
+name = "macau-data-mcp"
+version = "0.1.0"
+description = "Read-only MCP tools for Macau government open data"
+requires-python = ">=3.12"
+dependencies = [
+    "fastmcp>=3.4.8,<4",
+    "openpyxl>=3.1.5,<4",
+    "pydantic>=2,<3",
+    "pyshp>=3,<4",
+    "xlrd>=2.0.2,<3",
+]
+
+[project.scripts]
+macau-data-mcp = "macau_data_mcp:main"
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+py-modules = ["macau_data_mcp", "bus_routes", "dataset_records", "fetch_dataset", "search_datasets"]

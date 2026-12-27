@@ -1,0 +1,3 @@
+[mcp_servers.macau-data]
+command = "uv"
+args = ["run", "--locked", "macau-data-mcp"]

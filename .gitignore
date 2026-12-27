@@ -1,0 +1,20 @@
+.venv/
+.uv-cache/
+__pycache__/
+*.egg-info/
+dist/
+build/
+
+# Local environment files and private keys
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.p12
+*.pfx
+*.ppk
+id_dsa
+id_ecdsa
+id_ed25519
+id_rsa
