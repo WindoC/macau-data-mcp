@@ -12,6 +12,30 @@
 | `find_bus_routes` | 用站名或站牌編號找直達及同站牌轉車方案 |
 | `get_bus_route_stops` | 按路線及方向列出完整站序、站牌編號及澳門方格網座標 |
 
+## 從 PyPI 安裝
+
+安裝 `uv` 後，用以下指令從 PyPI 安裝 `0.1.0` 並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/0.1.0/)
+
+```powershell
+uvx --python 3.12 macau-data-mcp@0.1.0
+```
+
+如已用 GitHub Release 版登記 `macau-data`，切換至 PyPI 版前可先移除原有登記。
+
+### Codex
+
+```powershell
+codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.0
+codex mcp get macau-data
+```
+
+### Claude Code
+
+```powershell
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.0
+claude mcp get macau-data
+```
+
 ## 從 GitHub Release 安裝
 
 安裝 `uv` 和 Git，並確認終端機可執行 `uvx`。以下指令會從 GitHub 的 `v0.1.0` 標籤安裝 Macau Data MCP，並以 STDIO 啟動。`uv` 會按需取得 Python 3.12 和套件依賴，無需先 clone 專案或自行提供 API key。首次安裝需要連線到 GitHub 和 PyPI，查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.0)
