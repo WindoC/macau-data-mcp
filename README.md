@@ -2,46 +2,146 @@
 
 [繁體中文](https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md)
 
-Macau Data MCP is a read-only Model Context Protocol (MCP) server for Macau government open data. It runs locally over STDIO and works with Codex, Claude Code, and other MCP clients.
+Macau Data MCP lets agents search Macau government open data, check what datasets cover, and read source records as needed. It follows the FastMCP tool and agent guidance approach used by `macau-law-mcp`. Data comes from the government portal and the Macau government sources listed in its datasets.
 
-## What you can look up
-
-- Search the official open data catalogue and inspect dataset definitions, fields, and available resources.
-- Read pages from JSON, XML, Excel, and UTF-8 CSV resources, including supported tables in ZIP archives.
-- Find nearby public car parks and check published availability and update times.
-- Find direct or connecting bus journeys and list the stops on a route using official route data.
+| MCP tool | Purpose |
+| --- | --- |
+| `how_to` | Get an overview or specify `tool` to see its parameters, examples, output, and limitations |
+| `search_datasets` | Search the official catalogue by keyword and filters to get dataset UUIDs, summaries, government departments, and formats |
+| `get_dataset_info` | Inspect dataset definitions, fields, and resources, including the HTTP method and parameters for the selected API |
+| `read_dataset` | Read JSON, XML, Excel, or UTF-8 CSV by UUID, list readable tables in ZIP archives, and read Shapefile DBF attributes |
+| `find_parking` | List nearby public car parks by distance, with vacancies by vehicle type, reporting status, vehicle entrances, and vacancy update times |
+| `find_bus_routes` | Find direct journeys and transfers at the same stop pole using stop names or pole codes |
+| `get_bus_route_stops` | List the full stop sequence, pole codes, and Macau Grid coordinates by route and direction |
 
 ## Install from PyPI
 
-Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then run the command below to launch the server over STDIO. `uvx` can obtain Python 3.12 and install the package dependencies. Queries need internet access to the government data sources. No user-supplied API key is required.
+After installing `uv`, use the commands below to install `0.1.1` from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/0.1.1/)
 
-```sh
+```powershell
 uvx --python 3.12 macau-data-mcp@0.1.1
 ```
 
+If you previously registered `macau-data` using the GitHub Release, you can remove that registration before switching to the PyPI version.
+
 ### Codex
 
-```sh
+```powershell
 codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.1
+codex mcp get macau-data
 ```
 
 ### Claude Code
 
-```sh
+```powershell
 claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.1
+claude mcp get macau-data
 ```
 
-Ask your client to search for `停車場` (public car parks) and return the first dataset with its source. The `how_to` tool lists available tools and provides usage examples.
+## Install from a GitHub Release
 
-## Run from source
+Install `uv` and Git and make sure `uvx` is available in your terminal. The commands below install Macau Data MCP from the GitHub `v0.1.0` tag and start it over STDIO. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to clone the repository or supply an API key. The first installation requires access to GitHub and PyPI. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.0)
 
-From the repository root, install the locked dependencies and start the server over STDIO.
+### Codex
 
-```sh
+```powershell
+codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.0 macau-data-mcp
+codex mcp get macau-data
+```
+
+Open a new Codex session to use the server. [Codex MCP configuration](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+
+### Claude Code
+
+```powershell
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.0 macau-data-mcp
+claude mcp get macau-data
+```
+
+In Claude Code, enter `/mcp` to check the connection. In either client, try asking, “Use Macau Data MCP to search for ‘停車場’ and list the name and source of the first dataset.” [Claude Code MCP configuration](https://code.claude.com/docs/en/mcp)
+
+## Run locally from source
+
+Use Python 3.12 or later and `uv`. Run these commands from the repository root.
+
+```powershell
 uv sync --locked
 uv run --locked macau-data-mcp --transport stdio
 ```
 
-Run the regression suite with `uv run --locked python -m unittest discover -s tests`. The Traditional Chinese guide includes GitHub Release installation, local Streamable HTTP setup, tool examples, and data limitations. [Traditional Chinese guide](https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md)
+The repository includes a Codex project configuration that starts `macau-data` over STDIO when you open a new trusted Codex session in this project. Run `codex mcp get macau-data` from the repository root to check the configuration. [`.codex/config.toml`](.codex/config.toml) · [Codex project settings](https://developers.openai.com/zh-Hans/docs/config-file/config-basic)
 
-Dataset definitions and terms of use are available from the official source. [Macau government open data portal](https://data.gov.mo/)
+For clients that support `mcpServers`, use the example below and replace `<PROJECT_DIR>` with the absolute path to the repository root.
+
+```json
+{
+  "mcpServers": {
+    "macau-data": {
+      "command": "uv",
+      "args": ["--directory", "<PROJECT_DIR>", "run", "--locked", "macau-data-mcp"]
+    }
+  }
+}
+```
+
+For Streamable HTTP clients, start the local endpoint at `http://127.0.0.1:8000/mcp`.
+
+```powershell
+uv run --locked macau-data-mcp --transport http --port 8000
+```
+
+The HTTP launcher binds to the loopback interface for local development and testing. For external deployments, configure HTTPS, authentication, and rate limiting. [FastMCP transports](https://gofastmcp.com/docs/getting-started/quickstart)
+
+## Example queries for agents
+
+- **How do I use these tools?** Call `how_to()` for an overview. Pass a tool name such as `{"tool":"find_bus_routes"}` for details and ready-to-use examples.
+- **Is there parking near Rua do Cunha?** Call `find_parking` with `{"place":"官也街"}`. You can also pass `{"place":"氹仔客運碼頭"}` for the Taipa Ferry Terminal or provide the `latitude` and `longitude` of your current location or destination. To get raw records for all of Taipa, use `read_dataset` to filter car park records by `zone_C`, read all vacancy records, and join them on the respective `CP_ID` and `ID` fields.
+- **Which buses go from Border Gate to Barra besides route 1?** Call `find_bus_routes` with `{"from_stop":"關閘","to_stop":"媽閣","exclude_routes":["1"],"max_transfers":0}`. Omit `max_transfers` to allow up to two transfers. Use a pole code such as `M1_2` to specify a boarding point.
+- **Which stops does route 1 serve from Barra back to Border Gate?** Call `get_bus_route_stops` with `{"route_no":"1","direction":"B"}`. Omit the direction to get separate stop sequences by route ID and direction.
+- **What are Macau's total population, usual resident population, and non-resident worker count?** Search using the official term for each measure and check its statistical definition and reference period. Some Labour Affairs Bureau APIs require `year` and `month`, for example `{"year":"2026","month":"09"}`. Consult official publications for census indicators that the catalogue does not contain.
+- **How have employment earnings, GDP, and GDP per capita changed over ten years?** Use `params: {"lang":"zh-MO","from_year":2016,"to_year":2025}` for the annual range and check `series.periodType` and `series.unit` in the response. Sum quarterly GDP within a year when the figures use a consistent statistical basis. Use official annual figures for median employment earnings.
+
+`read_dataset` defaults to the first available file, API, or URL resource, in that order. Use `kind` and the one-based `resource` number to select a resource. `where` matches the original field names exactly. Pages default to 25 records and are capped at 200 records and 96 KiB of record content. Use `next_offset` to continue. The raw response is capped at 32 MiB. Each page fetches a fresh copy of live data. If one page can hold the records you need, fetch them together.
+
+`find_parking` defaults to the three nearest car parks within 2 km in a straight line. Adjust `radius_m` and `limit` as needed. The tool fetches the full car park and vacancy datasets once each, joins them by ID, and sorts the results by straight-line distance to each car park's published coordinates. Car parks with zero vacancies can appear in the results. `updated_at` is the vacancy record time in Macau local time. [Car park dataset](https://data.gov.mo/Detail?id=ac55c2f1-780a-4dc8-875f-851b2203b706) · [Vacancy dataset](https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4)
+
+`space_type` defaults to `any`, which includes car parks with unreported counts or suspended reporting. You can select `car` (the source's car field), `light_car` (sites with light-vehicle pricing information), `motorcycle`, `electric_car`, `electric_motorcycle`, or `accessible`. For example, `{"place":"氹仔客運碼頭","space_type":"motorcycle"}` lists car parks near the Taipa Ferry Terminal that report motorcycle vacancies, including reported counts of zero. Each result's `available_spaces_by_type` lists counts for five categories. `0` means zero vacancies and `null` means no published count is available. For a selected category, `available_spaces` shows its count. With `any`, `available_spaces` is `null` and the counts are listed separately by category.
+
+`availability_status` distinguishes car parks with vacancies (`available`), car parks whose reported counts are all zero (`no_reported_vacancies`), unavailable counts (`unknown`), and suspended reporting (`suspended`). With suspended reporting, counts for every category are `null`. `parking_within_radius` is the total number of car parks after filtering and before applying `limit`. `available_within_radius` is the number of those car parks with available spaces. The public vacancy API has no separate heavy-vehicle vacancy field. [Vacancy field definitions](https://data.gov.mo/Detail?id=ea50a770-cc35-47cc-a3ba-7f60092d4bc4)
+
+Supported place names currently include Rua do Cunha and the Taipa Ferry Terminal, along with their common aliases. Their coordinates were checked against public maps from the Macao Government Tourism Office. For other places, provide verified coordinates. The Land and Urban Construction Bureau also offers a geographic information API for street and point-of-interest searches. Its endpoint and security token require an application. [Rua do Cunha](https://www.macaotourism.gov.mo/zh-hant/sightseeing/other-attractions/rua-do-cunha) · [Border checkpoints](https://www.macaotourism.gov.mo/zh-hant/travelessential/before-you-travel/ports-of-entry) · [Geographic information API application](https://www.dscc.gov.mo/files/applicationForm/MAPAPI_CHT.pdf)
+
+For Excel files, the first non-empty row is the header. Use `sheet` to select a worksheet. ZIP archives return a paginated `members` list. Pass the full path or a unique filename from that list as `archive_member`. Supported tables inside ZIP archives include XLS, XLSX, UTF-8 CSV, and DBF. The whole archive is capped at 128 MiB after extraction. You can query Shapefile attributes for stops and road segments through the DBF file. Geometry and coordinate transformations are currently unsupported.
+
+This version can read government HTTPS resources that do not require a portal login. Source licensing, fields, and statistical definitions vary by dataset.
+
+## Bus route search proof of concept
+
+Each query builds the stop sequence and pole index from the same official ZIP archive. `BUS_ROUTE_SEQ.xls` supplies the stop sequence. The tool groups rows by `ROUTE_ID` and `DIRECTION`, sorts by numeric `SEQ`, and uses rows that have a `POLE_ID`. It joins on `POLE_ID` to get stop names and poles from `BUS_POLE.dbf` and Macau Grid X/Y coordinates in metres from the WebServices version of `BUS_STOP.dbf`. [Bus route dataset](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+
+`find_bus_routes` first looks for an exact stop name or code. If there is no exact match, it searches by the start of the stop name and lists the poles that matched. On each leg, the boarding stop must precede the alighting stop. For circular routes, the search uses the sequence available in the official data. Transfers in this proof of concept use the same `POLE_ID`. Walking between poles, resolving arbitrary places, service schedules, and wait times require additional data. Results include the ZIP members used, the portal update time, and the retrieval time.
+
+Use each leg's `display_label` for passengers, for example “Route 50 towards Coloane Village” (「50 號往路環市區」). `route_no` retains the public route number, and `direction` retains the A/B/C code for checking the data. The tool determines passenger-facing directions from official route names and stop sequences. For a circular route with a uniquely identifiable turnaround stop, it shows separate directions before and after that stop. If it cannot determine the passenger-facing direction, `display_label` shows only the route number and `passenger_direction` is `null`. The default limit is five distinct journeys, which can include both direct trips and transfers. Set `max_transfers=0` for direct trips only.
+
+If passengers can walk to a different pole, pass `access_radius_m` or `egress_radius_m`, for example `{"from_stop":"M67_1","to_stop":"T320_1","access_radius_m":250}`. Set each radius independently. Both default to 0. The tool uses Macau Grid coordinates to calculate straight-line distances between candidate poles and the poles originally matched. It sorts by number of transfers, total straight-line distance at both ends, and number of stops travelled. The result's `access` and `egress` each include a reference pole and a straight-line distance. Verify actual walking routes and times separately. To check routes, poles, or temporary diversions externally, use the Transport Bureau's bus page and the official sources it links to. [Transport Bureau bus page](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
+
+## Original proof-of-concept commands
+
+```powershell
+python search_datasets.py '車位'
+python fetch_dataset.py ea50a770-cc35-47cc-a3ba-7f60092d4bc4
+```
+
+## Testing and acceptance
+
+Run the local regression suite with `uv run --locked python -m unittest discover -s tests`. Open a separate Codex session to test the registered MCP server with either question set below.
+
+- [Car park search test questions](docs/parking-test-questions.md)
+- [Bus route search test questions](docs/bus-route-test-questions.md)
+- [Previous acceptance test results](docs/mcp-acceptance-2026-12-26.md)
+
+## Other project documentation
+
+- [Catalogue research and search tests](docs/research.md)
+- [Data resources and retrieval tests](docs/resource-access.md)
+- [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)
