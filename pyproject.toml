@@ -7,7 +7,7 @@ requires-python = ">=3.12"
 license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
-    "fastmcp>=3.4.8,<4",
+    "fastmcp>=4.2.11,<5",
     "openpyxl>=3.1.5,<4",
     "pydantic>=2,<3",
     "pyshp>=3,<4",
