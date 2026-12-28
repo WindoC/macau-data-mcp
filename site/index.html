@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="zh-Hant-MO">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="在 ChatGPT、Codex 或 Claude Code 查詢澳門政府開放數據、公共停車場空位及巴士路線。">
+  <title>Macau Data MCP | 澳門開放數據</title>
+  <link rel="canonical" href="https://windoc.github.io/macau-data-mcp/">
+  <link rel="alternate" hreflang="en" href="https://windoc.github.io/macau-data-mcp/en/">
+  <link rel="stylesheet" href="styles.css">
+  <script src="copy.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">跳至主要內容</a>
+  <header class="wrap site-header">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>Macau Data MCP</a>
+    <nav aria-label="主要導覽">
+      <a href="#connect">連線</a>
+      <a href="#tools">工具</a>
+      <a class="language" href="en/" lang="en" hreflang="en">English</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="title">
+      <div>
+        <h1 id="title">在你的 AI 助手<br>查<span>澳門開放數據</span></h1>
+        <p>搵附近的公共停車場、規劃巴士路線，或從政府資料集核對原始統計。七個唯讀 MCP 工具，連線無需 API 金鑰。</p>
+        <div class="hero-actions">
+          <a class="primary" href="#connect">連接 MCP</a>
+          <a class="secondary" href="https://github.com/WindoC/macau-data-mcp">GitHub <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+      <aside class="prompt-panel" aria-labelledby="examples">
+        <h2 id="examples">試問你的 AI 助手</h2>
+        <ul class="prompts">
+          <li><span class="prompt-tag">泊車</span><p>官也街附近有哪些公共停車場？列出空位和更新時間。</p></li>
+          <li><span class="prompt-tag">巴士</span><p>關閘去媽閣，除了 1 號巴士，有哪些直達路線？</p></li>
+          <li><span class="prompt-tag">人口</span><p>最新公佈的澳門總人口是多少？列出參考期及來源。</p></li>
+          <li><span class="prompt-tag">經濟</span><p>查澳門 2016 至 2025 年的 GDP，註明價格口徑和單位。</p></li>
+        </ul>
+      </aside>
+    </section>
+
+    <section class="band" id="connect" aria-labelledby="connect-heading">
+      <div class="wrap">
+        <h2 id="connect-heading">連接 Macau Data MCP</h2>
+        <div class="connection-grid">
+          <article class="connection">
+            <h3>遠端 · Streamable HTTP</h3>
+            <p>直接使用公開端點，驗證方式選擇「無需驗證」。</p>
+            <figure class="command">
+              <figcaption>MCP 伺服器網址</figcaption>
+              <pre><code>https://macau-data-mcp.fastmcp.app/mcp</code></pre>
+            </figure>
+            <h4>ChatGPT 網頁版</h4>
+            <p>如帳戶或工作區允許新增自訂 MCP，前往 <a href="https://chatgpt.com/plugins">ChatGPT Plugins</a>，選擇新增自訂 MCP 伺服器。貼上網址、選擇無需驗證，建立並安裝後即可在對話選用。<a href="https://developers.openai.com/api/docs/guides/custom-mcp-server">ChatGPT 官方指引</a></p>
+            <figure class="command">
+              <figcaption>Codex</figcaption>
+              <pre><code>codex mcp add macau-data --url https://macau-data-mcp.fastmcp.app/mcp</code></pre>
+            </figure>
+            <figure class="command">
+              <figcaption>Claude Code</figcaption>
+              <pre><code>claude mcp add --transport http --scope user macau-data https://macau-data-mcp.fastmcp.app/mcp</code></pre>
+            </figure>
+          </article>
+          <article class="connection">
+            <h3>本機 · STDIO</h3>
+            <p>先<a href="https://docs.astral.sh/uv/getting-started/installation/">安裝 uv</a>。客戶端會透過 <code>uvx</code> 從 PyPI 啟動伺服器，首次執行會按需取得 Python 3.12 及套件。</p>
+            <figure class="command">
+              <figcaption>啟動指令</figcaption>
+              <pre><code>uvx --python 3.12 macau-data-mcp</code></pre>
+            </figure>
+            <figure class="command">
+              <figcaption>Codex</figcaption>
+              <pre><code>codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp</code></pre>
+            </figure>
+            <figure class="command">
+              <figcaption>Claude Code</figcaption>
+              <pre><code>claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp</code></pre>
+            </figure>
+            <p>找到 <code>macau-data</code> 後，可以先問「Macau Data MCP 有哪些工具？」</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap tools-section" id="tools" aria-labelledby="tools-heading">
+      <h2 id="tools-heading">七個唯讀工具</h2>
+      <dl class="tool-list">
+        <div><dt><code>how_to</code></dt><dd>查看工具總覽、參數、範例和限制。</dd></div>
+        <div><dt><code>search_datasets</code></dt><dd>搜尋官方目錄，找出資料集 UUID、部門和資源格式。</dd></div>
+        <div><dt><code>get_dataset_info</code></dt><dd>核對欄位定義、資源及 API 參數。</dd></div>
+        <div><dt><code>read_dataset</code></dt><dd>按 UUID 分頁讀取原始記錄，並按欄位篩選。</dd></div>
+        <div><dt><code>find_parking</code></dt><dd>按直線距離列出附近公共停車場、各類空位及車輛入口。</dd></div>
+        <div><dt><code>find_bus_routes</code></dt><dd>用站名或站牌查直達路線和同站牌轉車方案。</dd></div>
+        <div><dt><code>get_bus_route_stops</code></dt><dd>按路線和方向列出完整站序、站牌編號及座標。</dd></div>
+      </dl>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div>
+        <h2>資料來源</h2>
+        <p>本項目為獨立開發，與澳門政府無隸屬關係。數據來自<a href="https://data.gov.mo/">澳門政府開放數據平台</a>及個別資料集所指的官方來源。</p>
+        <p>引用數字時請保留來源、參考期和單位。車位以來源記錄時間為準。巴士班次及臨時改道請核對<a href="https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965">交通事務局巴士專頁</a>。</p>
+      </div>
+      <nav aria-label="項目連結">
+        <a href="https://github.com/WindoC/macau-data-mcp">GitHub</a>
+        <a href="https://pypi.org/project/macau-data-mcp/">PyPI</a>
+        <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp">Official MCP Registry</a>
+        <a href="https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md">完整文件</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

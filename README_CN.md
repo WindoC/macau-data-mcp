@@ -1,6 +1,6 @@
 # Macau Data MCP
 
-[English](README.md)
+[English](README.md) · [專案網站](https://windoc.github.io/macau-data-mcp/) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp)
 
 讓 Agent 搜尋澳門政府開放數據、核對資料集口徑，再按需讀取原始記錄。沿用 `macau-law-mcp` 的 FastMCP 工具與 Agent 指引做法。數據來自政府平台及資料集指向的澳門政府來源。
 
@@ -24,10 +24,10 @@ https://macau-data-mcp.fastmcp.app/mcp
 
 ## 從 PyPI 安裝
 
-安裝 `uv` 後，用以下指令從 PyPI 安裝 `0.1.3` 並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/0.1.3/)
+安裝 `uv` 後，可用以下指令從 PyPI 安裝套件並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/)
 
 ```powershell
-uvx --python 3.12 macau-data-mcp@0.1.3
+uvx --python 3.12 macau-data-mcp
 ```
 
 如已用 GitHub Release 版登記 `macau-data`，切換至 PyPI 版前可先移除原有登記。
@@ -35,14 +35,14 @@ uvx --python 3.12 macau-data-mcp@0.1.3
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.3
+codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp
 codex mcp get macau-data
 ```
 
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.3
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp
 claude mcp get macau-data
 ```
 
