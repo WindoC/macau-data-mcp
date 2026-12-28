@@ -5,7 +5,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 
-import httpx
+import httpx2
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 
@@ -80,20 +80,31 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
             await self.check_tools(client)
 
     async def test_streamable_http(self):
+        for mode, version in (("auto", "2026-07-28"), ("legacy", "2025-11-25")):
+            with self.subTest(mode=mode):
+                await self.check_streamable_http(mode, version)
+
+    async def check_streamable_http(self, mode, version):
         app = server.mcp.http_app(path="/mcp", stateless_http=True, json_response=True)
 
         def http_client(**kwargs):
-            return httpx.AsyncClient(transport=httpx.ASGITransport(app=app), **kwargs)
+            return httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), **kwargs)
 
         transport = StreamableHttpTransport("http://localhost/mcp", httpx_client_factory=http_client)
         with sample_upstream() as (requests, builds):
-            async with app.router.lifespan_context(app), Client(transport, timeout=10) as client:
+            async with app.router.lifespan_context(app), Client(transport, timeout=10, mode=mode) as client:
+                self.assertEqual(client.protocol_version, version)
+                if mode == "legacy":
+                    self.assertEqual(client.initialize_result.protocol_version, version)
+                else:
+                    self.assertIsNone(client.initialize_result)
+                    self.assertIn(version, client.session.discover_result.supported_versions)
                 await self.check_tools(client)
             self.assertEqual(requests.call_count, 7)
             builds.assert_called_once()
 
     async def check_tools(self, client):
-        self.assertEqual(client.initialize_result.serverInfo.name, "Macau Data MCP")
+        self.assertEqual(client.server_info.name, "Macau Data MCP")
         self.assertEqual({tool.name for tool in await client.list_tools()}, {
             "how_to", "search_datasets", "get_dataset_info", "read_dataset", "find_parking",
             "find_bus_routes", "get_bus_route_stops",
