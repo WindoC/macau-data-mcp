@@ -15,6 +15,11 @@
 
 ## 下一階段改進方向
 
+### 公開發佈
+
+- GitHub Pages 以 GitHub Actions 發佈 `site/`，入口提供繁體中文和英文。網站內容更新合併到 `master` 後會自動部署。[專案網站](https://windoc.github.io/macau-data-mcp/)
+- 更新 Registry 時，對齊 `server.json`、PyPI 套件及專案版本。先在 `master` 執行 **Publish to PyPI**，勾選發佈，待 PyPI 公開版本包含 Registry 所需的 `mcp-name` 標記後，再執行 **Publish to MCP Registry**。Registry 使用 GitHub OIDC 驗證並登記 PyPI／STDIO 和公開 Streamable HTTP。[官方發佈說明](https://modelcontextprotocol.io/registry/github-actions) · [Registry 登記](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp)
+
 ### 讓 `find_parking` 涵蓋私人商場停車場
 
 待後續評估。現階段以交通事務局的公共停車場及車位資料提供附近查詢。

@@ -1,6 +1,8 @@
 # Macau Data MCP
 
-[繁體中文](https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md)
+<!-- mcp-name: io.github.WindoC/macau-data-mcp -->
+
+[繁體中文](https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md) · [Project website](https://windoc.github.io/macau-data-mcp/en/) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp)
 
 Macau Data MCP lets agents search Macau government open data, check what datasets cover, and read source records as needed. It follows the FastMCP tool and agent guidance approach used by `macau-law-mcp`. Data comes from the government portal and the Macau government sources listed in its datasets.
 
@@ -24,10 +26,10 @@ https://macau-data-mcp.fastmcp.app/mcp
 
 ## Install from PyPI
 
-After installing `uv`, use the commands below to install `0.1.3` from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/0.1.3/)
+After installing `uv`, use the commands below to install the package from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/)
 
 ```powershell
-uvx --python 3.12 macau-data-mcp@0.1.3
+uvx --python 3.12 macau-data-mcp
 ```
 
 If you previously registered `macau-data` using the GitHub Release, you can remove that registration before switching to the PyPI version.
@@ -35,14 +37,14 @@ If you previously registered `macau-data` using the GitHub Release, you can remo
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp@0.1.3
+codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp
 codex mcp get macau-data
 ```
 
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp@0.1.3
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp
 claude mcp get macau-data
 ```
 

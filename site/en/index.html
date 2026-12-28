@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Query Macau government open data, public parking availability and bus routes in ChatGPT, Codex or Claude Code.">
+  <title>Macau Data MCP | Macau open data</title>
+  <link rel="canonical" href="https://windoc.github.io/macau-data-mcp/en/">
+  <link rel="alternate" hreflang="zh-Hant-MO" href="https://windoc.github.io/macau-data-mcp/">
+  <link rel="stylesheet" href="../styles.css">
+  <script src="../copy.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to main content</a>
+  <header class="wrap site-header">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true"></span>Macau Data MCP</a>
+    <nav aria-label="Main navigation">
+      <a href="#connect">Connect</a>
+      <a href="#tools">Tools</a>
+      <a class="language" href="../" lang="zh-Hant-MO" hreflang="zh-Hant-MO">繁體中文</a>
+    </nav>
+  </header>
+  <main id="main">
+    <section class="wrap hero" aria-labelledby="title">
+      <div>
+        <h1 id="title"><span>Macau open data</span><br>in your AI assistant</h1>
+        <p>Find public parking, plan a bus trip, or check statistics against government datasets. Seven read-only MCP tools with no API key required.</p>
+        <div class="hero-actions">
+          <a class="primary" href="#connect">Connect to MCP</a>
+          <a class="secondary" href="https://github.com/WindoC/macau-data-mcp">GitHub <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
+      <aside class="prompt-panel" aria-labelledby="examples">
+        <h2 id="examples">Try asking your AI assistant</h2>
+        <ul class="prompts">
+          <li><span class="prompt-tag">Parking</span><p>Which public car parks near Rua do Cunha have spaces? Include the last update time.</p></li>
+          <li><span class="prompt-tag">Bus</span><p>Which buses go directly from Border Gate to Barra besides route 1?</p></li>
+          <li><span class="prompt-tag">Population</span><p>What is Macau’s latest published total population? Include the reference period and source.</p></li>
+          <li><span class="prompt-tag">Economy</span><p>Find Macau’s GDP from 2016 to 2025 and include the price basis and units.</p></li>
+        </ul>
+      </aside>
+    </section>
+
+    <section class="band" id="connect" aria-labelledby="connect-heading">
+      <div class="wrap">
+        <h2 id="connect-heading">Connect to Macau Data MCP</h2>
+        <div class="connection-grid">
+          <article class="connection">
+            <h3>Remote · Streamable HTTP</h3>
+            <p>Use the public endpoint and select “No authentication” if asked.</p>
+            <figure class="command">
+              <figcaption>MCP server URL</figcaption>
+              <pre><code>https://macau-data-mcp.fastmcp.app/mcp</code></pre>
+            </figure>
+            <h4>ChatGPT on the web</h4>
+            <p>If your account or workspace supports custom MCP servers, open <a href="https://chatgpt.com/plugins">ChatGPT Plugins</a> and choose to add a custom MCP server. Paste the URL, select no authentication, then create and install the plugin to use it in a chat. <a href="https://developers.openai.com/api/docs/guides/custom-mcp-server">ChatGPT setup guide</a></p>
+            <figure class="command">
+              <figcaption>Codex</figcaption>
+              <pre><code>codex mcp add macau-data --url https://macau-data-mcp.fastmcp.app/mcp</code></pre>
+            </figure>
+            <figure class="command">
+              <figcaption>Claude Code</figcaption>
+              <pre><code>claude mcp add --transport http --scope user macau-data https://macau-data-mcp.fastmcp.app/mcp</code></pre>
+            </figure>
+          </article>
+          <article class="connection">
+            <h3>Local · STDIO</h3>
+            <p><a href="https://docs.astral.sh/uv/getting-started/installation/">Install uv</a> first. Your client uses <code>uvx</code> to launch the PyPI package. The first run fetches Python 3.12 and dependencies as needed.</p>
+            <figure class="command">
+              <figcaption>Launch command</figcaption>
+              <pre><code>uvx --python 3.12 macau-data-mcp</code></pre>
+            </figure>
+            <figure class="command">
+              <figcaption>Codex</figcaption>
+              <pre><code>codex mcp add macau-data -- uvx --python 3.12 macau-data-mcp</code></pre>
+            </figure>
+            <figure class="command">
+              <figcaption>Claude Code</figcaption>
+              <pre><code>claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 macau-data-mcp</code></pre>
+            </figure>
+            <p>Once <code>macau-data</code> is connected, ask “What can Macau Data MCP do?”</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap tools-section" id="tools" aria-labelledby="tools-heading">
+      <h2 id="tools-heading">Seven read-only tools</h2>
+      <dl class="tool-list">
+        <div><dt><code>how_to</code></dt><dd>Get a tool overview, parameters, examples and limits.</dd></div>
+        <div><dt><code>search_datasets</code></dt><dd>Search the official catalogue for dataset UUIDs, departments and formats.</dd></div>
+        <div><dt><code>get_dataset_info</code></dt><dd>Check field definitions, resources and API parameters.</dd></div>
+        <div><dt><code>read_dataset</code></dt><dd>Read and filter pages of raw records by dataset UUID.</dd></div>
+        <div><dt><code>find_parking</code></dt><dd>Find public car parks by straight-line distance, with vacancy counts by type and vehicle entrances.</dd></div>
+        <div><dt><code>find_bus_routes</code></dt><dd>Find direct routes and same-pole transfers by stop name or pole code.</dd></div>
+        <div><dt><code>get_bus_route_stops</code></dt><dd>List ordered stops, pole codes and coordinates for a route and direction.</dd></div>
+      </dl>
+    </section>
+  </main>
+  <footer class="site-footer">
+    <div class="wrap footer-grid">
+      <div>
+        <h2>Data sources</h2>
+        <p>Macau Data MCP is an independent project unaffiliated with the Macau government. It uses the <a href="https://data.gov.mo/">Macau Government Open Data Platform</a> and official sources linked from individual datasets.</p>
+        <p>When citing figures, include the source, reference period and units. Check the source timestamp for parking availability and the <a href="https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965">Transport Bureau’s bus page</a> for arrivals and temporary diversions.</p>
+      </div>
+      <nav aria-label="Project links">
+        <a href="https://github.com/WindoC/macau-data-mcp">GitHub</a>
+        <a href="https://pypi.org/project/macau-data-mcp/">PyPI</a>
+        <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp">Official MCP Registry</a>
+        <a href="https://github.com/WindoC/macau-data-mcp/blob/master/README.md">Full documentation</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>
