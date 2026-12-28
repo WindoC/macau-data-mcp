@@ -3,6 +3,7 @@
 import re
 from collections import defaultdict
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 from io import BytesIO
 from math import hypot, isfinite
 from pathlib import PurePosixPath
@@ -23,6 +24,21 @@ class Route:
 
 def normalized(value):
     return " ".join(normalize("NFKC", value).casefold().split())
+
+
+# Common passenger queries mapped to exact Chinese P_NAME values in BUS_POLE.dbf.
+# These are used only when the archive itself has no exact official name or code match.
+STOP_NAME_ALIASES = {
+    "媽閣總站": "媽閣交通樞紐",
+}
+_NORMALIZED_STOP_ALIASES = {
+    normalized(alias): normalized(canonical) for alias, canonical in STOP_NAME_ALIASES.items()
+}
+_STOP_ALIASES_BY_CANONICAL = {
+    canonical: tuple(alias for alias, target in _NORMALIZED_STOP_ALIASES.items() if target == canonical)
+    for canonical in set(_NORMALIZED_STOP_ALIASES.values())
+}
+_CANDIDATE_MIN_SCORE = 0.5
 
 
 def bus_tables(data):
@@ -98,11 +114,47 @@ class BusNetwork:
             raise ValueError("Enter a stop name or pole code")
         matches = self.stop_aliases.get(term)
         if not matches:
+            canonical = _NORMALIZED_STOP_ALIASES.get(term)
+            if canonical:
+                matches = self.stop_aliases.get(canonical)
+        if not matches:
             matches = {pole for pole, names in self.stop_names.items()
                        if any(part.strip().startswith(term) for name in names for part in name.split("/"))}
         if len(matches) > 30:
             raise ValueError("Stop search matches more than 30 poles. Provide a more specific name or pole code.")
         return tuple(sorted(matches))
+
+    def suggest_stops(self, query, limit=5):
+        term = normalized(query)
+        if not term or limit <= 0:
+            return []
+
+        groups = {}
+        for pole_id, pole in self.poles.items():
+            canonical_name = pole["name"]
+            terms = set()
+            for value in (*self.stop_names[pole_id], pole["code"]):
+                if not value:
+                    continue
+                terms.add(value)
+                terms.update(part.strip() for part in value.split("/") if part.strip())
+            terms.update(_STOP_ALIASES_BY_CANONICAL.get(normalized(canonical_name), ()))
+            score = max((_stop_similarity(term, value) for value in terms), default=0)
+            if score < _CANDIDATE_MIN_SCORE:
+                continue
+            group = groups.setdefault(canonical_name, {"name": canonical_name, "score": score, "poles": {}})
+            group["score"] = max(group["score"], score)
+            group["poles"][pole_id] = pole["code"]
+
+        candidates = []
+        for group in sorted(groups.values(), key=lambda item: (-item["score"], normalized(item["name"])))[:limit]:
+            poles = sorted(group["poles"].items())
+            candidates.append({
+                "name": group["name"],
+                "pole_ids": [pole_id for pole_id, _ in poles],
+                "pole_codes": [code for _, code in poles],
+            })
+        return candidates
 
     def nearby_poles(self, anchors, radius_m):
         nearby = {}
@@ -211,3 +263,10 @@ class BusNetwork:
             visited.update(arrivals)
             frontier = arrivals
         return journeys
+
+
+def _stop_similarity(term, candidate):
+    score = SequenceMatcher(None, term, candidate).ratio()
+    if term in candidate or candidate in term:
+        score = max(score, 0.8)
+    return score

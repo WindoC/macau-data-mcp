@@ -3,6 +3,23 @@ import unittest
 from bus_routes import BusNetwork
 
 
+def make_network(stops, services):
+    poles = [{"POLE_ID": i, "SID": i, "P_NAME": name, "NAME": name,
+              "P_ALIAS": f"M{i}_1", "ALIAS": f"M{i}"}
+             for i, name in enumerate(stops, 1)]
+    positions = [{"POLE_ID": i, "POINT_X": 20_000 + i, "POINT_Y": 19_000}
+                 for i in range(1, len(stops) + 1)]
+    sequence = []
+    for number, route_id, direction, route_stops in services:
+        name = f"{stops[route_stops[0] - 1]} <==> {stops[route_stops[-1] - 1]}"
+        sequence.extend(
+            {"ROUTE_NO": number, "ROUTE_ID": route_id, "DIRECTION": direction, "NAME": name,
+             "SEQ": index, "POLE_ID": pole}
+            for index, pole in enumerate(route_stops, 1)
+        )
+    return BusNetwork(reversed(sequence), poles, positions)
+
+
 class BusRouteTest(unittest.TestCase):
     def setUp(self):
         stops = ("起點", "轉車站", "另一站", "第二轉車站", "終點", "轉車站")
@@ -82,3 +99,59 @@ class BusRouteTest(unittest.TestCase):
         self.assertEqual(self.network.journeys((4,), (3,), 0, (), 5), [])
         journey, = self.network.journeys((4,), (2,), 0, (), 5)
         self.assertEqual(journey["stop_count"], 1)
+
+    def test_ambiguous_stop_query_returns_every_matching_pole(self):
+        self.assertEqual(self.network.match_stops("轉"), (2, 6))
+
+    def test_macau_stop_alias_uses_the_official_name_and_pole_codes(self):
+        network = make_network(
+            ("關閘總站", "轉車站", "媽閣交通樞紐", "媽閣交通樞紐", "媽閣廟站"),
+            (("1", "101", "A", (1, 3)), ("25B", "251", "A", (1, 2)),
+             ("61", "611", "A", (2, 3))),
+        )
+
+        self.assertEqual(network.match_stops("媽閣交通樞紐"), (3, 4))
+        matches = network.match_stops("  媽閣總站  ")
+        self.assertEqual(matches, (3, 4))
+        self.assertEqual([network.poles[pole]["name"] for pole in matches],
+                         ["媽閣交通樞紐", "媽閣交通樞紐"])
+        self.assertEqual([network.poles[pole]["code"] for pole in matches], ["M3_1", "M4_1"])
+
+    def test_alias_destination_preserves_direct_and_same_pole_transfer_journeys(self):
+        network = make_network(
+            ("關閘總站", "轉車站", "媽閣交通樞紐", "媽閣交通樞紐", "媽閣廟站"),
+            (("1", "101", "A", (1, 3)), ("25B", "251", "A", (1, 2)),
+             ("61", "611", "A", (2, 3))),
+        )
+
+        origins = network.match_stops("關閘總站")
+        destinations = network.match_stops("媽閣總站")
+        direct, transfer = network.journeys(origins, destinations, 1, (), 5)
+
+        self.assertEqual(direct["transfers"], 0)
+        self.assertEqual(direct["legs"][0]["route_no"], "1")
+        self.assertEqual(transfer["transfers"], 1)
+        self.assertEqual([leg["route_no"] for leg in transfer["legs"]], ["25B", "61"])
+        self.assertEqual(transfer["legs"][0]["alight"], transfer["legs"][1]["board"])
+
+    def test_unknown_stop_returns_ranked_candidates_without_selecting_one(self):
+        network = make_network(
+            ("關閘總站", "媽閣交通樞紐", "媽閣交通樞紐", "媽閣廟站"),
+            (("1", "101", "A", (1, 2)),),
+        )
+
+        self.assertEqual(network.match_stops("媽閣總"), ())
+        candidates = network.suggest_stops("媽閣總")
+        self.assertEqual(candidates[0], {
+            "name": "媽閣交通樞紐",
+            "pole_ids": [2, 3],
+            "pole_codes": ["M2_1", "M3_1"],
+        })
+        self.assertEqual(network.suggest_stops("媽閣交通紐")[0]["name"], "媽閣交通樞紐")
+        self.assertEqual(network.match_stops("不存在嘅站"), ())
+        self.assertEqual(network.suggest_stops("不存在嘅站"), [])
+
+    def test_official_stop_name_takes_precedence_over_curated_alias(self):
+        network = make_network(("媽閣總站", "媽閣交通樞紐"), (("1", "101", "A", (1,)),))
+
+        self.assertEqual(network.match_stops("媽閣總站"), (1,))

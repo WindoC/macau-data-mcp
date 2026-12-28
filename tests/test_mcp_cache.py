@@ -24,9 +24,9 @@ def sample_upstream():
     detail = {"title": "Visitor arrivals", "info": {"openType": "0", "updateTime": "2026-12-01"},
               "apis": [{"apiId": 12, "apiName": "Arrivals"}], "appCode": "fixture-only"}
     poles = [{"POLE_ID": pole, "SID": pole, "P_NAME": name, "P_ALIAS": f"M{pole}_1", "ALIAS": f"M{pole}"}
-             for pole, name in enumerate(("起點", "終點"), 1)]
-    sequence = [{"ROUTE_NO": 1, "ROUTE_ID": 10, "DIRECTION": "A", "NAME": "起點 <==> 終點",
-                 "SEQ": pole, "POLE_ID": pole} for pole in (1, 2)]
+             for pole, name in enumerate(("起點", "終點", "媽閣交通樞紐"), 1)]
+    sequence = [{"ROUTE_NO": 1, "ROUTE_ID": 10, "DIRECTION": "A",
+                 "NAME": "起點 <==> 媽閣交通樞紐", "SEQ": pole, "POLE_ID": pole} for pole in (1, 2, 3)]
     network = BusNetwork(sequence, poles, [])
     failed_once = False
 
@@ -115,6 +115,8 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
 
         guide = await call("how_to", {"tool": "read_dataset"})
         self.assertNotIn("retrieved_at", guide)
+        bus_guide = await call("how_to", {"tool": "find_bus_routes"})
+        self.assertIn("from_candidates", bus_guide["returns"])
         for tool, args, ttl in (
             ("search_datasets", {"keyword": "停車場"}, 600),
             ("get_dataset_info", {"dataset_uuid": DATASET_ID}, 3600),
@@ -163,6 +165,18 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
         stops = await call("get_bus_route_stops", {"route_no": "1"})
         journey = await call("find_bus_routes", {"from_stop": "M1_1", "to_stop": "M2_1"})
         self.assertEqual(journey["journeys"][0]["stop_count"], 1)
+        alias_journey = await call("find_bus_routes", {"from_stop": "M1_1", "to_stop": "媽閣總站"})
+        self.assertEqual(alias_journey["to_matches"][0]["name"], "媽閣交通樞紐")
+        self.assertEqual(alias_journey["to_candidates"], [])
+        self.assertEqual(alias_journey["journeys"][0]["legs"][0]["alight"]["code"], "M3_1")
+        unknown = await call("find_bus_routes", {"from_stop": "M1_1", "to_stop": "媽閣交通紐"})
+        self.assertEqual(unknown["to_matches"], [])
+        self.assertEqual(unknown["journeys"], [])
+        self.assertEqual(unknown["to_candidates"][0], {
+            "name": "媽閣交通樞紐",
+            "pole_ids": [3],
+            "pole_codes": ["M3_1"],
+        })
         self.assertFalse(stops["source"]["cache"]["hit"])
         self.assertTrue(journey["source"]["cache"]["hit"])
         self.assertEqual(journey["source"]["cache"]["ttl_seconds"], 21600)
