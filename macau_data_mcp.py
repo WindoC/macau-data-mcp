@@ -17,8 +17,10 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from pydantic import Field
 
+from bus_live import (arrivals_for_pole, join_live_direction, load_bus_diversions, load_live_direction,
+                      pole_code, route_number)
 from bus_routes import bus_tables
-from macau_cache import TTLCache
+from macau_cache import BUS_DIVERSION_POLICY, BUS_LIVE_POLICY, TTLCache
 from dataset_records import read_records, read_xml
 from fetch_dataset import dataset_detail, portal_data, resolve
 from search_datasets import search_datasets as search_catalogue
@@ -32,6 +34,12 @@ Use find_bus_stops for nearby bus stop poles from verified WGS84 coordinates. Pa
 values as a list in from_stop or to_stop to compare candidate poles in one find_bus_routes call.
 Use the discovery results to report straight-line distances from the GPS pins.
 Use find_bus_routes for stop-to-stop bus journeys and get_bus_route_stops for ordered stops.
+Use get_bus_live_positions to see DSAT vehicle-to-station associations by route, or get_bus_arrivals
+for one exact boarding pole. Report stops_away as a station sequence difference and use retrieved_at
+for snapshot time. Show busPlate as the passenger-facing vehicle identifier when supplied. Treat busCode
+as a data identifier. Use station_state for DSAT-reported arrival and departure relative to the station
+row. In get_bus_arrivals, vehicles lists only approaching buses. Show reported at-station vehicles separately.
+Use get_bus_diversions for published works or diversion notices by route.
 For bus passengers show each leg's display_label and pole codes. The direction field A/B/C
 is data only. Present several returned journeys when available, including transfer options
 if only one direct journey is found and the user did not require a direct bus.
@@ -62,8 +70,11 @@ Resource = Annotated[int, Field(ge=1, description="One-based resource number wit
 Scalar = str | int | float | bool | None
 BusStop = Annotated[str, Field(min_length=1, max_length=150)]
 BusEndpoint = BusStop | Annotated[list[BusStop], Field(min_length=1, max_length=20)]
+LiveRoute = Annotated[str, Field(min_length=1, max_length=20)]
+LiveDirection = Annotated[int, Field(strict=True, ge=0, le=1)]
 ToolName = Literal["how_to", "search_datasets", "get_dataset_info", "read_dataset",
-                   "find_parking", "find_bus_stops", "find_bus_routes", "get_bus_route_stops"]
+                   "find_parking", "find_bus_stops", "find_bus_routes", "get_bus_route_stops",
+                   "get_bus_live_positions", "get_bus_arrivals", "get_bus_diversions"]
 ParkingSpaceType = Literal["any", "car", "light_car", "motorcycle", "electric_car",
                            "electric_motorcycle", "accessible"]
 PARKING_SPACE_FIELDS = {
@@ -270,6 +281,52 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
             "guidance": ["Use display_label for passengers. Keep direction codes for data checks."],
             "verification_source": DSAT_BUS_PAGE,
             "verification_policy": "For external verification use only the DSAT bus page and its official links.",
+        },
+        "get_bus_live_positions": {
+            "purpose": "Read DSAT vehicle-to-station associations for a bus route.",
+            "parameters": {"route_no": "Public route number, for example 1, 17 or MT4.",
+                           "direction": "Optional DSAT API direction 0 or 1. Omit to query both."},
+            "example": {"route_no": "17", "direction": 0},
+            "returns": "Ordered station occurrences, raw station codes and vehicle fields, "
+                       "reported station state and bus size label, matched ZIP poles, direction status and snapshot time.",
+            "guidance": ["DSAT API directions and ZIP A/B/C directions use separate fields.",
+                         "status 1 maps to reported_at_station. Status 0 maps to reported_departed "
+                         "relative to the vehicle's station row. Use busPlate for passengers and keep busCode as metadata.",
+                         "busType 1/2/3 maps to 大巴/中巴/小巴. Other codes retain the raw value with no size label. "
+                         "This feed supplies no GPS, ETA or source observation timestamp.",
+                         "Both live bus tools share a cache keyed by route number and DSAT direction. "
+                         "Default TTL is 30 seconds (CACHE_BUS_LIVE_TTL)."],
+        },
+        "get_bus_arrivals": {
+            "purpose": "Check reported vehicle associations upstream of an exact bus pole.",
+            "parameters": {"stop_code": "Full pole code, for example M127_1 or M127/1.",
+                           "route_no": "Optional public route filter. Otherwise query every ZIP route at the pole.",
+                           "limit": "Maximum vehicles in each list per station occurrence, 1–10, default 2."},
+            "example": {"stop_code": "M127_1", "route_no": "1"},
+            "returns": "Matched occurrences with approaching vehicles ordered by station sequence difference, "
+                       "plus at_station_vehicles, departed_vehicles, unconfirmed_vehicles and snapshot sources.",
+            "guidance": ["vehicles contains only approaching buses. A bus reported as departed from an earlier "
+                         "stop is still approaching the target and ranks ahead of buses still at that same stop. "
+                         "At the target, status 1 goes in at_station_vehicles "
+                         "and status 0 in departed_vehicles. Each list has its own limit.",
+                         "Use busPlate for passengers. These states cannot establish an arrival time or boarding at a terminal.",
+                         "Explicitly different pole codes remain unmatched. A bare DSAT code is joined "
+                         "only at a verified position in a uniquely matched ZIP route sequence.",
+                         "Check each direction's status and retrieved_at before interpreting missing vehicles. "
+                         "Both live tools share the 30-second default CACHE_BUS_LIVE_TTL per route and direction."],
+        },
+        "get_bus_diversions": {
+            "purpose": "Read published DSAT works and diversion notices for one bus route.",
+            "parameters": {"route_no": "Public route number, for example 1A, 2, 26 or 26A."},
+            "example": {"route_no": "26A"},
+            "returns": "Notice periods, suspended stops, alternative stops and official source metadata.",
+            "guidance": ["Check the published period before describing a notice as in effect. "
+                         "The feed can include future notices and phrases such as 尾班車 and 工程結束.",
+                         "Keep slash suffixes and full labels. A temporary boarding location can have "
+                         "the same code as the suspended stop. Direction is absent from the tested notice feed.",
+                         "An empty notice list means the source returned no notices for this query. "
+                         "The source also returns an empty list for unknown routes.",
+                         "The default per-route TTL is six hours (CACHE_BUS_DIVERSIONS_TTL)."],
         },
     }
     if tool is not None:
@@ -589,6 +646,101 @@ def load_bus_network():
 def bus_snapshot():
     (network, source), cache = CACHE.get("bus_network", BUS_ROUTES, load_bus_network)
     return network, {**source, "cache": cache}
+
+
+def live_bus_snapshot(number, direction):
+    snapshot, cache = CACHE.get(BUS_LIVE_POLICY, (number, direction),
+                                lambda: load_live_direction(number, direction))
+    return {**snapshot, "source": {**snapshot["source"], "cache": cache}}
+
+
+def bus_diversion_snapshot(number):
+    snapshot, cache = CACHE.get(BUS_DIVERSION_POLICY, number, lambda: load_bus_diversions(number))
+    return {**snapshot, "source": {**snapshot["source"], "cache": cache}}
+
+
+async def live_bus_direction(number, direction):
+    try:
+        return await call(live_bus_snapshot, number, direction)
+    except ToolError as error:
+        return {"route_no": number, "api_direction": direction, "status": "upstream_error",
+                "stations": [], "error": str(error)}
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_bus_live_positions(route_no: LiveRoute, direction: LiveDirection | None = None) -> dict[str, Any]:
+    """Check DSAT's live vehicle associations by public bus route and API direction 0 or 1.
+
+    Keep station occurrences in sequence, including repeated stops. Raw codes and vehicle fields
+    come from DSAT. station_state and bus_type_label explain the reported position and vehicle type.
+    Use busPlate for passengers. Check each direction's status and retrieval time.
+    """
+    number = await call(route_number, route_no)
+    directions = (0, 1) if direction is None else (direction,)
+    static, *live = await asyncio.gather(call(bus_snapshot),
+                                         *(live_bus_direction(number, item) for item in directions),
+                                         return_exceptions=True)
+    if isinstance(static, ToolError):
+        routes, source = [], None
+    elif isinstance(static, BaseException):
+        raise static
+    else:
+        network, source = static
+        routes = network.route_stops(number, None)
+    for item in live:
+        if isinstance(item, BaseException):
+            raise item
+    return {"route_no": number, "directions": [join_live_direction(item, routes) for item in live],
+            "static_source": source}
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_bus_arrivals(
+    stop_code: BusStop,
+    route_no: LiveRoute | None = None,
+    limit: Annotated[int, Field(strict=True, ge=1, le=10)] = 2,
+) -> dict[str, Any]:
+    """Check live bus associations for an exact pole code, with an optional route filter.
+
+    The vehicles list contains buses reported upstream with a known station state. Stops away
+    is a sequence difference. Vehicles reported at or past the target and vehicles with an
+    unknown station state appear in separate lists.
+    Use busPlate for passengers. Full slash and underscore pole codes are accepted.
+    """
+    network, source = await call(bus_snapshot)
+    poles = await call(network.match_route_endpoints, [pole_code(stop_code)], "stop_code")
+    if len(poles) != 1:
+        raise ToolError("stop_code must identify one exact pole")
+    pole_id = poles[0]
+    numbers = sorted(network.route_numbers.get(pole_id, ()))
+    if route_no is not None:
+        number = await call(route_number, route_no)
+        numbers = [item for item in numbers if item.upper() == number]
+    routes = {number: network.route_stops(number, None) for number in numbers}
+    live = await asyncio.gather(*(live_bus_direction(number, direction)
+                                  for number in numbers for direction in (0, 1)))
+    directions = [arrivals_for_pole(join_live_direction(item, routes[item["route_no"]]), pole_id, limit)
+                  for item in live]
+    static_routes = {(route.route_id, route.direction): route for route in network.routes}
+    for item in directions:
+        match = item["static_route"]
+        if match is not None:
+            route = static_routes[(match["route_id"], match["direction"])]
+            for occurrence in item["occurrences"]:
+                occurrence.update(network.passenger_fields(route, occurrence["sequence"] - 1))
+    return {"stop": network.poles[pole_id], "routes_checked": numbers, "directions": directions,
+            "static_source": source}
+
+
+@mcp.tool(annotations=READ_ONLY)
+async def get_bus_diversions(route_no: LiveRoute) -> dict[str, Any]:
+    """Read official works and diversion notices by route, including upcoming notices.
+
+    Return the published period in Macau local time and the suspended and alternative stop labels.
+    Check the period against the intended trip time. The feed does not supply direction per notice.
+    """
+    number = await call(route_number, route_no)
+    return await call(bus_diversion_snapshot, number)
 
 
 @mcp.tool(annotations=READ_ONLY)

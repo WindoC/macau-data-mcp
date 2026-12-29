@@ -4,11 +4,13 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 import httpx2
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport, StreamableHttpTransport
 
+import bus_live
 import macau_data_mcp as server
 from bus_routes import BusNetwork
 from macau_cache import TTLCache
@@ -33,6 +35,8 @@ def sample_upstream():
     ])
     failed_once = False
     bus_failed_once = False
+    live_failed_once = False
+    diversion_failed_once = False
     now = [0]
 
     def resolve(dataset_id, kind, index, params, **kwargs):
@@ -59,12 +63,47 @@ def sample_upstream():
         records = [{"year": year, "month": month} for month in range(1, 4)]
         return "api", "Arrivals", (json.dumps(records).encode(), "application/json", SOURCE, 200)
 
+    def fetch_live(url, **kwargs):
+        nonlocal live_failed_once, diversion_failed_once
+        if url == bus_live.DSAT_BUS_DIVERSION_API:
+            number = kwargs["form"]["routeName"]
+            if number == "2" and not diversion_failed_once:
+                diversion_failed_once = True
+                raise OSError("Diversion feed temporarily unavailable")
+            notices = [] if number != "26A" else [
+                {"time": "2026年12月27日<br>10:00開始 至<br>工程結束",
+                 "suspendBusStop": [{"suspendStop": "T324/2 澳門運動場"}],
+                 "temporaryBusStop": [{"temporaryStop": "T324/2 澳門運動場的附近臨時站"}]}
+            ]
+            return json.dumps({"status": "000", "data": {"msgList": notices}}).encode(), "text/html", url, 200
+        args = parse_qs(urlsplit(url).query)
+        if args["routeName"] != ["1"]:
+            data = {}
+        elif args["dir"] == ["1"]:
+            if not live_failed_once:
+                live_failed_once = True
+                raise OSError("Live bus feed temporarily unavailable")
+            data = {"routeInfo": []}
+        else:
+            data = {"routeInfo": [
+                {"staCode": "M1", "busInfo": [{"busCode": "fixture-queued", "busPlate": "AA1000",
+                                              "status": "1", "busType": "1"},
+                                             {"busCode": "fixture-a", "busPlate": "AA1001",
+                                              "status": "0", "busType": "1"}]},
+                {"staCode": "M2/1", "busInfo": [{"busCode": "fixture-b", "busPlate": "AA1002",
+                                                "status": "0", "busType": "2"},
+                                               {"busCode": "fixture-c", "busPlate": "AA1003",
+                                                "status": "1", "busType": "3"}]},
+            ]}
+        return json.dumps({"header": "000", "data": data}).encode(), "text/html", url, 200
+
     with (
         patch.object(server, "CACHE", TTLCache(clock=lambda: now[0])),
         patch.object(server, "dataset_detail", return_value=detail),
         patch.object(server, "portal_data", side_effect=lambda path: {"httpMethod": "POST"}
                      if path == "/api/12" else []),
         patch.object(server, "resolve", side_effect=resolve) as requests,
+        patch.object(bus_live, "fetch", side_effect=fetch_live),
         patch.object(server, "bus_tables", return_value=(network, {})) as builds,
         patch.object(server, "search_catalogue", return_value={"total": 0, "items": []}),
         patch.object(server, "retrieval_time", return_value=RETRIEVED_AT),
@@ -122,6 +161,7 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual({tool.name for tool in await client.list_tools()}, {
             "how_to", "search_datasets", "get_dataset_info", "read_dataset", "find_parking",
             "find_bus_stops", "find_bus_routes", "get_bus_route_stops",
+            "get_bus_live_positions", "get_bus_arrivals", "get_bus_diversions",
         })
 
         async def call(tool, args):
@@ -235,3 +275,68 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(journey["source"]["cache"]["hit"])
         self.assertEqual(journey["source"]["cache"]["ttl_seconds"], 21600)
         self.assertEqual(journey["source"]["retrieved_at"], stops["source"]["retrieved_at"])
+
+        live_args = {"route_no": "1", "direction": 0}
+        for invalid in (2, -1, True, 0.0, "0"):
+            rejected = await client.call_tool("get_bus_live_positions", live_args | {"direction": invalid},
+                                              raise_on_error=False)
+            self.assertTrue(rejected.is_error, invalid)
+        live, = (await call("get_bus_live_positions", live_args))["directions"]
+        self.assertFalse(live["source"]["cache"]["hit"])
+        self.assertEqual(live["source"]["cache"]["ttl_seconds"], 30)
+        self.assertEqual([row["station_code"] for row in live["stations"]], ["M1", "M2/1"])
+        self.assertEqual([row["pole"]["code"] for row in live["stations"]], ["M1_1", "M2_1"])
+        stop = await call("get_bus_arrivals", {"stop_code": "M2/1", "route_no": "1", "limit": 1})
+        self.assertEqual(stop["stop"]["code"], "M2_1")
+        arrivals, failure = stop["directions"]
+        self.assertTrue(arrivals["source"]["cache"]["hit"])
+        self.assertEqual(arrivals["source"]["retrieved_at"], live["source"]["retrieved_at"])
+        occurrence, = arrivals["occurrences"]
+        approaching, = occurrence["vehicles"]
+        stopped, = occurrence["at_station_vehicles"]
+        departed, = occurrence["departed_vehicles"]
+        self.assertEqual([item["stops_away"] for item in (stopped, approaching, departed)], [0, 1, 0])
+        self.assertEqual([item["vehicle"]["busPlate"] for item in (stopped, approaching, departed)],
+                         ["AA1003", "AA1001", "AA1002"])
+        self.assertEqual([item["vehicle"]["bus_type_label"] for item in (stopped, approaching, departed)],
+                         ["小巴", "大巴", "中巴"])
+        self.assertEqual(stopped["vehicle"]["station_state"], "reported_at_station")
+        self.assertEqual(departed["vehicle"]["station_state"], "reported_departed")
+        self.assertEqual(failure["status"], "upstream_error")
+        reverse_args = live_args | {"direction": 1}
+        reverse, = (await call("get_bus_live_positions", reverse_args))["directions"]
+        self.assertEqual(reverse["status"], "no_stations")
+        self.assertFalse(reverse["source"]["cache"]["hit"])
+        again, = (await call("get_bus_live_positions", reverse_args))["directions"]
+        self.assertTrue(again["source"]["cache"]["hit"])
+        self.assertEqual(again["source"]["retrieved_at"], reverse["source"]["retrieved_at"])
+        other, = (await call("get_bus_live_positions", live_args | {"route_no": "9"}))["directions"]
+        self.assertEqual(other["status"], "route_not_found")
+        self.assertFalse(other["source"]["cache"]["hit"])
+
+        for invalid in ({"stop_code": "M2"}, {"stop_code": "M999_1"}, {"limit": 0}, {"limit": 11}):
+            rejected = await client.call_tool("get_bus_arrivals", {"stop_code": "M2_1"} | invalid,
+                                              raise_on_error=False)
+            self.assertTrue(rejected.is_error, invalid)
+        no_service = await call("get_bus_arrivals", {"stop_code": "M2_1", "route_no": "9"})
+        self.assertEqual((no_service["routes_checked"], no_service["directions"]), ([], []))
+
+        guide = await call("how_to", {"tool": "get_bus_diversions"})
+        self.assertEqual(guide["example"]["route_no"], "26A")
+        notices = await call("get_bus_diversions", {"route_no": "26a"})
+        cached = await call("get_bus_diversions", {"route_no": "26A"})
+        self.assertFalse(notices["source"]["cache"]["hit"])
+        self.assertTrue(cached["source"]["cache"]["hit"])
+        self.assertEqual(cached["source"]["cache"]["ttl_seconds"], 21600)
+        self.assertEqual(cached["source"]["retrieved_at"], notices["source"]["retrieved_at"])
+        notice, = cached["notices"]
+        suspended, = notice["suspended_stops"]
+        alternative, = notice["alternative_stops"]
+        self.assertEqual(suspended["station_code"], alternative["station_code"])
+        self.assertNotEqual(suspended["label"], alternative["label"])
+        self.assertTrue(notice["period"].endswith("工程結束"))
+        failed = await client.call_tool("get_bus_diversions", {"route_no": "2"}, raise_on_error=False)
+        self.assertTrue(failed.is_error)
+        retried = await call("get_bus_diversions", {"route_no": "2"})
+        self.assertFalse(retried["source"]["cache"]["hit"])
+        self.assertEqual(retried["notices"], [])

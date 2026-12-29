@@ -22,8 +22,10 @@ STDIO 和 Streamable HTTP 使用同一套程序內記憶體快取。各程序按
 | 車位空位資料 | `CACHE_PARKING_AVAILABILITY_TTL` | 600 |
 | 停車場基本資料 | `CACHE_PARKING_DETAILS_TTL` | 86400 |
 | 巴士工具共用的已解析索引 | `CACHE_BUS_NETWORK_TTL` | 21600 |
+| 巴士即時路線快照 | `CACHE_BUS_LIVE_TTL` | 30 |
+| 巴士工程及改道公告 | `CACHE_BUS_DIVERSIONS_TTL` | 21600 |
 
-`CACHE_ENABLED` 預設為 `true`，可設為 `false` 停用。`CACHE_DEFAULT_TTL` 可覆蓋未個別設定的 TTL。TTL 使用正整數秒，小於 600 秒會調升至 600。容量可用 `CACHE_MAX_ENTRIES`（預設 128）和 `CACHE_MAX_BYTES`（預設 67,108,864，約 64 MiB）調校。位元組上限按已留存的 Python 物件估算，執行中的下載及解析另用程序記憶體。
+`CACHE_ENABLED` 預設為 `true`，可設為 `false` 停用。TTL 使用正整數秒。一般資料可由 `CACHE_DEFAULT_TTL` 設定共用預設值，最低為 600 秒。巴士即時快照與改道公告各有獨立環境變數。即時快照最低 1 秒，改道公告最低 600 秒。快取過期後在下一次查詢才更新。容量可用 `CACHE_MAX_ENTRIES`（預設 128）和 `CACHE_MAX_BYTES`（預設 67,108,864，約 64 MiB）調校。位元組上限按已留存的 Python 物件估算，執行中的下載及解析另用程序記憶體。
 
 `read_dataset` 依資料集 UUID、資源選項及上游參數共用原始快照。分頁、欄位篩選、工作表和 ZIP 成員選擇在取得快照後處理。快取過期、淘汰或切換程序後，續頁可能來自另一份快照。公開 API 的授權值在擷取時按需取得。
 
@@ -36,5 +38,11 @@ STDIO 和 Streamable HTTP 使用同一套程序內記憶體快取。各程序按
 `find_bus_routes` 與 `get_bus_route_stops` 共用 `bus_routes.py` 從同一份交通事務局 ZIP 建立的索引。程式按路線及方向排序站序，用 `POLE_ID` 對站牌和澳門方格網座標。行程搜尋可加入起點及終點附近站牌，轉乘只接駁同一站牌。方案按轉車次數、兩端直線距離合計和乘車站數排序。乘客用方向文字由路線名稱及站序判定，方向代碼另存資料欄。[巴士路線測試題目](bus-route-test-questions.md)
 
 `find_bus_stops` 使用同一個快取索引。以 WebServices 版 `BUS_STOP.dbf` 為主要座標來源，按 `POLE_ID` 用同一 ZIP 的 `BUS_POLE.shp` 補足缺漏。核對投影檔的橢球、投影參數及單位後，使用 EPSG:8433 和基準轉換 EPSG:8438 將站牌座標轉為 WGS84，以橢球面距離排序及篩選。路線清單取自站序，包含只在末站出現的路線。 [Macao Grid 定義](https://epsg.io/8433) · [WGS84 基準轉換](https://epsg.io/8438)
+
+`get_bus_live_positions` 以交通事務局 `GET /macauweb/routestation/bus` 讀取車輛與站序的關聯。`get_bus_arrivals` 以完整站牌碼取得 ZIP 的經停路線，並共用按路線及 API 方向 `0`／`1` 快取的上游快照。兩個工具保留原始 `staCode` 與重複站序。比對時，`M127/1` 和 `M127_1` 用同一格式。若 `M127` 未附後綴，須有唯一吻合的路線站序才配對該筆站牌。同長度站序若中間只有一筆基本站碼不同，保留其餘吻合位置的配對。實測 101 路即時資料的 `L17` 與 ZIP 的 `TEMP_17_1` 可留作未配對，其餘相同位置仍可核對。兩邊明示不同後綴時亦保留未匹配狀態。快照附擷取時間，來源觀測時間為空。按站工具以相同快照內的序號差計算 `stops_away`，0 代表關聯目標站。末站另有標記，供判讀上車限制。 [交通事務局即時路線 API 樣本](https://bis.dsat.gov.mo/macauweb/routestation/bus?routeName=101&dir=0)
+
+`station_state` 以同筆車輛的 `status` 及所在站序表示回報狀態。`1` 為回報在站，`0` 為回報已離開該筆站序。站點查詢的 `vehicles` 列出仍在目標站之前、狀態已知的巴士，包含已離開較早站點的車。在目標站回報在站或離站的車分別列於 `at_station_vehicles` 和 `departed_vehicles`，狀態未明的候選列於 `unconfirmed_vehicles`。各清單各自套用 `limit`。若路線重複經過同一站牌，已離開前一次站序的車可列為下一次的候選。狀態以快照為準。車型代碼 `1`、`2`、`3` 分別附大巴、中巴、小巴標籤。乘客用 `busPlate` 識別車輛，`busCode` 供資料比對。 [交通事務局巴士地圖圖例](https://bis.dsat.gov.mo/macauweb/map.html?routeCode=0103X&routeName=103X)
+
+`get_bus_diversions` 以只讀表單 `POST /its/RouteChangeMsg/getNewValid.html` 向報站網頁使用的 `bis.dsat.gov.mo:37011` 查詢逐路線公告。按路線快取 6 小時，回傳公告時間文字、暫停及替代站牌原始碼和名稱。保留「尾班車」「工程結束」等期間用語，以及站碼相同但位置不同的替代站描述。公告可包括未生效項目，應按乘車時間判讀。測試樣本未提供每筆公告行車方向。此端點的 HTTPS 非標準埠僅用於這個固定請求位置。 [交通事務局 26A 改道詳情](https://bis.dsat.gov.mo:37011/its/routeChangeMsgWeb.html?action=route&lang=zh_tw&routeName=26A)
 
 Agent 負責把用戶的地名對應至查詢座標或參考站牌，再解釋工具列出的方案。對外核對巴士路線、站牌及改道時，只使用交通事務局巴士專頁及該頁連到的官方資料。[交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
