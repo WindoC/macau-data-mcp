@@ -201,6 +201,25 @@ class BusNetwork:
             raise ValueError("Stop search matches more than 30 poles. Provide a more specific name or pole code.")
         return tuple(sorted(matches))
 
+    def match_route_endpoints(self, query, parameter):
+        if isinstance(query, str):
+            return self.match_stops(query)
+        matches = set()
+        unknown = []
+        for code in query:
+            term = normalized(code)
+            poles = {pole for pole in self.stop_aliases.get(term, ())
+                     if normalized(self.poles[pole]["code"]) == term}
+            if poles:
+                matches.update(poles)
+            else:
+                unknown.append(repr(code))
+        if unknown:
+            raise ValueError(f"{parameter} requires full pole codes. Unknown codes: {', '.join(unknown)}")
+        if len(matches) > 30:
+            raise ValueError(f"{parameter} matches more than 30 poles. Provide fewer pole codes.")
+        return tuple(sorted(matches))
+
     def nearby_poles(self, anchors, radius_m):
         nearby = {}
         if not radius_m:

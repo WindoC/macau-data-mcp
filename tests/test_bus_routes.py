@@ -65,6 +65,13 @@ class BusRouteTest(unittest.TestCase):
         self.assertEqual(journey["legs"][1]["alight"], journey["legs"][2]["board"])
         self.assertEqual(self.network.journeys(origins, destination, 2, ("2",), 5), [])
 
+    def test_route_endpoint_lists_require_exact_codes_and_keep_distinct_poles(self):
+        self.assertEqual(self.network.match_route_endpoints("轉車站", "from_stop"), (2, 6))
+        self.assertEqual(self.network.match_route_endpoints(["m6_1", " Ｍ２＿１ ", "M6_1"], "from_stop"), (2, 6))
+        for term in ("M6", "轉車站", "   ", "M999_1"):
+            with self.subTest(term=term), self.assertRaisesRegex(ValueError, "to_stop.*Unknown codes"):
+                self.network.match_route_endpoints(["M6_1", term], "to_stop")
+
     def test_nearby_boarding_and_alighting_can_enable_a_direct_trip(self):
         self.assertEqual(self.network.journeys((1,), (5,), 0, (), 5), [])
         access = self.network.nearby_poles((1,), 1)
