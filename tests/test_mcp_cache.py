@@ -24,7 +24,7 @@ def sample_upstream():
     detail = {"title": "Visitor arrivals", "info": {"openType": "0", "updateTime": "2026-12-01"},
               "apis": [{"apiId": 12, "apiName": "Arrivals"}], "appCode": "fixture-only"}
     poles = [{"POLE_ID": pole, "SID": pole, "P_NAME": name, "P_ALIAS": f"M{pole}_1", "ALIAS": f"M{pole}"}
-             for pole, name in enumerate(("起點", "終點"), 1)]
+             for pole, name in enumerate(("起點", "終點", "其他站"), 1)]
     sequence = [{"ROUTE_NO": 1, "ROUTE_ID": 10, "DIRECTION": "A", "NAME": "起點 <==> 終點",
                  "SEQ": pole, "POLE_ID": pole} for pole in (1, 2)]
     network = BusNetwork(sequence, poles, [
@@ -176,6 +176,13 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
 
         guide = await call("how_to", {"tool": "find_bus_stops"})
         self.assertEqual(guide["tool"], "find_bus_stops")
+        route_guide = await call("how_to", {"tool": "find_bus_routes"})
+        self.assertEqual(guide["workflow_example"], route_guide["workflow_example"])
+        origin_step, destination_step, route_step = route_guide["workflow_example"]["steps"]
+        self.assertEqual([origin_step["tool"], destination_step["tool"], route_step["tool"]],
+                         ["find_bus_stops", "find_bus_stops", "find_bus_routes"])
+        self.assertEqual(route_step["arguments"]["from_stop"], origin_step["example_codes"])
+        self.assertEqual(route_step["arguments"]["to_stop"], destination_step["example_codes"])
         args = {"latitude": 22.200277, "longitude": 113.538819}
         for invalid in (
             {"latitude": 91}, {"longitude": -181}, {"radius_m": 0}, {"radius_m": 10001},
@@ -201,6 +208,28 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
         stops = await call("get_bus_route_stops", {"route_no": "1"})
         journey = await call("find_bus_routes", {"from_stop": first_pole["code"], "to_stop": "M2_1"})
         self.assertEqual(journey["journeys"][0]["stop_count"], 1)
+        for origins, destinations in (
+            (["M3_1", "m1_1", "M1_1"], "M2_1"),
+            ("M1_1", ["M3_1", "M2_1"]),
+            (["M3_1", "M1_1"], ["M3_1", "M2_1"]),
+        ):
+            combined = await call("find_bus_routes", {"from_stop": origins, "to_stop": destinations})
+            self.assertEqual(combined["journeys"], journey["journeys"])
+            self.assertEqual([pole["code"] for pole in combined["from_matches"]],
+                             ["M1_1", "M3_1"] if isinstance(origins, list) else ["M1_1"])
+            self.assertEqual([pole["code"] for pole in combined["to_matches"]],
+                             ["M2_1", "M3_1"] if isinstance(destinations, list) else ["M2_1"])
+        for invalid in (
+            {"from_stop": []}, {"to_stop": ["M2_1"] * 21}, {"from_stop": [123]},
+            {"from_stop": ["M1_1", "M999_1"]}, {"to_stop": ["終點"]},
+        ):
+            result = await client.call_tool(
+                "find_bus_routes", {"from_stop": "M1_1", "to_stop": "M2_1"} | invalid,
+                raise_on_error=False,
+            )
+            self.assertTrue(result.is_error, invalid)
+            if "M999_1" in invalid.get("from_stop", ()):
+                self.assertIn("from_stop requires full pole codes", str(result.content))
         self.assertFalse(nearby["source"]["cache"]["hit"])
         self.assertTrue(stops["source"]["cache"]["hit"])
         self.assertTrue(journey["source"]["cache"]["hit"])
