@@ -54,12 +54,12 @@ claude mcp get macau-data
 
 ## 從 GitHub Release 安裝
 
-安裝 `uv` 和 Git，並確認終端機可執行 `uvx`。以下指令會從 GitHub 的 `v0.1.3` 標籤安裝 Macau Data MCP，並以 STDIO 啟動。`uv` 會按需取得 Python 3.12 和套件依賴，無需先 clone 專案或自行提供 API key。首次安裝需要連線到 GitHub 和 PyPI，查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.3)
+安裝 `uv` 和 Git，並確認終端機可執行 `uvx`。以下指令會從 GitHub 的 `v0.1.5` 標籤安裝 Macau Data MCP，並以 STDIO 啟動。`uv` 會按需取得 Python 3.12 和套件依賴，無需先 clone 專案或自行提供 API key。首次安裝需要連線到 GitHub 和 PyPI，查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.5)
 
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.3 macau-data-mcp
+codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
 codex mcp get macau-data
 ```
 
@@ -68,7 +68,7 @@ codex mcp get macau-data
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.3 macau-data-mcp
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
 claude mcp get macau-data
 ```
 

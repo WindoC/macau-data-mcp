@@ -56,12 +56,12 @@ claude mcp get macau-data
 
 ## Install from a GitHub Release
 
-Install `uv` and Git and make sure `uvx` is available in your terminal. The commands below install Macau Data MCP from the GitHub `v0.1.3` tag and start it over STDIO. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to clone the repository or supply an API key. The first installation requires access to GitHub and PyPI. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.3)
+Install `uv` and Git and make sure `uvx` is available in your terminal. The commands below install Macau Data MCP from the GitHub `v0.1.5` tag and start it over STDIO. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to clone the repository or supply an API key. The first installation requires access to GitHub and PyPI. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.5)
 
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.3 macau-data-mcp
+codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
 codex mcp get macau-data
 ```
 
@@ -70,7 +70,7 @@ Open a new Codex session to use the server. [Codex MCP configuration](https://le
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.3 macau-data-mcp
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
 claude mcp get macau-data
 ```
 
