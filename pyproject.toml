@@ -28,4 +28,4 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]
-py-modules = ["macau_data_mcp", "macau_cache", "bus_routes", "dataset_records", "fetch_dataset", "search_datasets"]
+py-modules = ["macau_data_mcp", "macau_cache", "bus_live", "bus_routes", "dataset_records", "fetch_dataset", "search_datasets"]

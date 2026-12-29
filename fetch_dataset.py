@@ -15,6 +15,7 @@ from zipfile import BadZipFile, ZipFile
 
 
 PORTAL_API = "https://api.data.gov.mo"
+DSAT_BUS_DIVERSION_API = "https://bis.dsat.gov.mo:37011/its/RouteChangeMsg/getNewValid.html"
 MAX_BYTES = 32 * 1024 * 1024
 
 
@@ -32,17 +33,23 @@ class GovernmentRedirects(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(url, *, method="GET", body=None, app_code=None, government_only=False):
+def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_only=False, timeout=30):
     target = urlsplit(url)
     if target.scheme != "https" or not target.hostname or target.username:
         raise ValueError("Expected an HTTPS resource URL without embedded credentials")
-    if government_only:
+    # The official DSAT notice endpoint is the only initial nonstandard port exception.
+    if government_only and url != DSAT_BUS_DIVERSION_API:
         government_url(url)
 
     headers = {"User-Agent": "MacauOpenDataPoC/0.1"}
     if target.hostname == "api.data.gov.mo":
         headers["lang"] = "TC"
-    if body is not None:
+    if form is not None:
+        if body is not None:
+            raise ValueError("Choose either JSON or form request data")
+        headers["Content-Type"] = "application/x-www-form-urlencoded"
+        body = urlencode(form).encode("ascii")
+    elif body is not None:
         headers["Content-Type"] = "application/json; charset=utf-8"
         body = json.dumps(body, ensure_ascii=False).encode("utf-8")
     request = Request(url, data=body, headers=headers, method=method)
@@ -53,7 +60,7 @@ def fetch(url, *, method="GET", body=None, app_code=None, government_only=False)
 
     open_request = build_opener(GovernmentRedirects()).open if government_only else urlopen
     try:
-        with open_request(request, timeout=30) as response:
+        with open_request(request, timeout=timeout) as response:
             data = response.read(MAX_BYTES + 1)
             if len(data) > MAX_BYTES:
                 raise ValueError("Resource exceeds the PoC's 32 MiB limit")
