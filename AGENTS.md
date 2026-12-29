@@ -23,6 +23,7 @@
 ## 交通工具
 
 - 附近停車場用 `find_parking`。按停車場座標的直線距離列場，保留各類空位、零值、未報及暫停發布狀態。車輛入口取官方文字欄，車位時間取原始記錄。用 `read_dataset` 核對原始資料時，跟 `next_offset` 讀完所需頁數。
+- 用已核對的 WGS84 經緯度呼叫 `find_bus_stops` 查附近站牌。按直線距離列出站牌及經停路線，保留同名的不同站牌。要規劃行程，可把回傳的完整站牌 `code` 傳給 `find_bus_routes` 的 `from_stop` 或 `to_stop`。兩個工具共用同一份快取的官方巴士資料，列出結果時保留來源及擷取時間。
 - 巴士直達及轉車用 `find_bus_routes`，完整路線站序用 `get_bus_route_stops`。站序以 `BUS_ROUTE_SEQ.xls` 的 `ROUTE_ID`、`DIRECTION` 及數字 `SEQ` 為準。只計有 `POLE_ID` 的站點，用同一 ZIP 的 `BUS_POLE.dbf` 對站名和站牌，以及 WebServices 版 `BUS_STOP.dbf` 對站牌座標。
 - 可按用戶接受的範圍設定 `access_radius_m` 和 `egress_radius_m`，用澳門方格網查附近上落車站牌。距離是站牌之間的直線距離。轉車目前只接駁相同 `POLE_ID`。每程列出實際上落車站牌，有多個可行方案時列出多個。乘客方向使用 `display_label`，A／B／C 保留在資料欄。
 - 對外核對巴士路線、站牌及臨時改道時，只使用交通事務局巴士專頁及該頁連到的官方資料。清楚區分 ZIP 站序、即時班次和適用日期內的改道措施。[交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
