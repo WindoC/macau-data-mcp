@@ -18,7 +18,7 @@
 ### 公開發佈
 
 - GitHub Pages 以 GitHub Actions 發佈 `site/`，入口提供繁體中文和英文。網站內容更新合併到 `master` 後會自動部署。[專案網站](https://windoc.github.io/macau-data-mcp/)
-- 更新 Registry 時，對齊 `server.json`、PyPI 套件及專案版本。先在 `master` 執行 **Publish to PyPI**，勾選發佈，待 PyPI 公開版本包含 Registry 所需的 `mcp-name` 標記後，再執行 **Publish to MCP Registry**。Registry 使用 GitHub OIDC 驗證並登記 PyPI／STDIO 和公開 Streamable HTTP。[官方發佈說明](https://modelcontextprotocol.io/registry/github-actions) · [Registry 登記](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp)
+- 發佈 PyPI 前，對齊 `pyproject.toml`、`uv.lock`、MCP 伺服器及 `server.json` 的版本。合併 PR 後需在 `master` 手動執行 **Publish to PyPI** 並勾選發佈。確認從 PyPI 安裝的新版本可列出預期工具，且套件說明包含 `mcp-name` 標記，再執行 **Publish to MCP Registry**。Registry 使用 GitHub OIDC 驗證並登記 PyPI／STDIO 和公開 Streamable HTTP。 [PyPI 發佈工作流程](https://github.com/WindoC/macau-data-mcp/actions/workflows/publish-pypi.yml) · [Registry 發佈說明](https://modelcontextprotocol.io/registry/github-actions)
 
 ### 讓 `find_parking` 涵蓋私人商場停車場
 

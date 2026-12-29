@@ -14,6 +14,9 @@
 | `find_bus_stops` | 用 WGS84 經緯度查附近巴士站牌及經停路線 |
 | `find_bus_routes` | 用站名或站牌編號找直達及同站牌轉車方案 |
 | `get_bus_route_stops` | 按路線及方向列出完整站序、站牌編號及澳門方格網座標 |
+| `get_bus_live_positions` | 按路線及方向查看巴士回報的關聯站點、車牌和車型 |
+| `get_bus_arrivals` | 按完整站牌碼查即將到來的巴士，分別列出已回報在站或離站的車輛 |
+| `get_bus_diversions` | 按路線查官方工程及改道公告，附實施時段、暫停站及替代站 |
 
 ## 連接公開伺服器
 
@@ -26,6 +29,8 @@ https://macau-data-mcp.fastmcp.app/mcp
 ## 從 PyPI 安裝
 
 安裝 `uv` 後，可用以下指令從 PyPI 安裝套件並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/)
+
+下述三個即時巴士及改道工具需要 `0.1.5` 或更新版本。可在 PyPI 查發佈記錄，或按下方說明從原始碼運行。
 
 ```powershell
 uvx --python 3.12 macau-data-mcp
@@ -108,6 +113,9 @@ HTTP 啟動器綁定 loopback，供本機開發及測試。對外部署時需另
 - **點樣查兩個地圖定位點之間嘅巴士？** 對兩個定位點各呼叫一次 `find_bus_stops`，再把兩端回傳的 `code` 清單傳給 `find_bus_routes` 的 `from_stop` 和 `to_stop`。`how_to(tool="find_bus_routes")` 有完整的三次呼叫範例。
 - **關閘去媽閣，除咗 1 號仲有咩車？** 呼叫 `find_bus_routes`，傳入 `{"from_stop":"關閘","to_stop":"媽閣","exclude_routes":["1"],"max_transfers":0}`。省略 `max_transfers` 時可轉車最多兩次。可用 `M1_2` 等站牌編號限定上車點。
 - **1 號巴士由媽閣返關閘經邊啲站？** 呼叫 `get_bus_route_stops`，傳入 `{"route_no":"1","direction":"B"}`。省略方向會按路線 ID 和方向分別列出站序。
+- **102 號巴士而家去到邊？** 呼叫 `get_bus_live_positions`，傳入 `{"route_no":"102"}` 查兩個方向。可傳入 `"direction":0` 或 `"direction":1` 限定 DSAT 即時方向，匹配到 ZIP 方向時可用 `display_label` 顯示乘客方向。
+- **海邊新街有咩車就到？** 呼叫 `get_bus_arrivals`，傳入 `{"stop_code":"M127_1","limit":2}`。可加 `route_no` 限定路線。用 `vehicles` 看即將到來的車，以 `busPlate` 認車。
+- **26A 有冇改道？** 呼叫 `get_bus_diversions`，傳入 `{"route_no":"26A"}`，再以預計乘車時間核對公告的實施時段。
 - **澳門總人口、常住人口和外地僱員**。用各自的官方名詞搜尋，核對統計定義與參考期。勞工局部分 API 要求 `year` 和 `month`，例如 `{"year":"2026","month":"09"}`。目錄沒有命中的普查指標可另查官方刊物。
 - **十年工作收入、GDP 與人均 GDP**。針對年度區間用 `params: {"lang":"zh-MO","from_year":2016,"to_year":2025}`，核對回應的 `series.periodType` 及 `series.unit`。年內季度 GDP 可依口徑加總。全年收入中位數查官方年度數字。
 
@@ -142,6 +150,14 @@ Excel 以第一個非空白列作表頭，`sheet` 可選取工作表。ZIP 回�
 乘客使用每程的 `display_label`，例如「50 號往路環市區」。`route_no` 保留公開路線號碼，`direction` 保留 A／B／C 供資料核對。方向由官方路線名稱及站序判定，循環線在可唯一辨認的折返站前後分別顯示方向。未能辨認時，`display_label` 只顯示路線號碼，`passenger_direction` 為 `null`。預設最多列出 5 個不同方案，可同時包括直達和轉車。指定 `max_transfers=0` 時只查直達。
 
 可步行到其他站牌時，傳入 `access_radius_m` 或 `egress_radius_m`，例如 `{"from_stop":"M67_1","to_stop":"T320_1","access_radius_m":250}`。兩端的半徑可獨立設定，預設為 0。工具用澳門方格網座標計算候選站牌與原配對站牌之間的直線距離，按轉車次數、兩端直線距離合計、乘車站數排序。結果的 `access`、`egress` 各附參考站牌及直線距離，實際步行路線和時間需另行核對。對外核對路線、站牌和臨時改道時，只使用交通事務局巴士專頁及該頁連到的官方資料。[交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
+
+## 即時巴士及改道
+
+`get_bus_live_positions` 保留原始站碼、站序及循環線的重複站牌。DSAT 即時方向為 `0` 或 `1`，可配對到 ZIP 的 `A`、`B` 或 `C`。`station_state` 是巴士相對該筆站序的回報狀態，結果附快照擷取時間。
+
+`get_bus_arrivals` 接受 `M127_1` 或 `M127/1` 等完整站牌碼。工具由 ZIP 找出經停路線，再逐方向核對即時站序。`stops_away` 是站序差，已回報在站和離站的車各自列出。遇到即時與 ZIP 站碼不符，部分站牌可能無法配對。資料沒有以分鐘計的預計到站時間。
+
+`get_bus_diversions` 保留公告時段和完整站牌文字，包括與原站共用站碼的臨時替代站。公告可以包含未生效安排。實測資料沒有逐筆提供行車方向。兩個即時工具共用按路線及方向的 30 秒快取，改道公告按路線快取 6 小時。 [交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965) · [快取設定](docs/architecture.md#快取)
 
 ## 原有 PoC 命令
 
