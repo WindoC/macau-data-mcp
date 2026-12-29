@@ -28,6 +28,9 @@ DSAT_BUS_PAGE = "https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965"
 
 INSTRUCTIONS = f"""Use how_to for an overview and how_to(tool="...") for a single tool's guide.
 Use find_parking to find nearby public parking and inspect its availability for the user's vehicle.
+Use find_bus_stops for nearby bus stop poles from verified WGS84 coordinates. Pass its code
+values as a list in from_stop or to_stop to compare candidate poles in one find_bus_routes call.
+Use the discovery results to report straight-line distances from the GPS pins.
 Use find_bus_routes for stop-to-stop bus journeys and get_bus_route_stops for ordered stops.
 For bus passengers show each leg's display_label and pole codes. The direction field A/B/C
 is data only. Present several returned journeys when available, including transfer options
@@ -57,8 +60,10 @@ CACHE = TTLCache.from_environment()
 Kind = Literal["api", "file", "url"]
 Resource = Annotated[int, Field(ge=1, description="One-based resource number within its kind")]
 Scalar = str | int | float | bool | None
+BusStop = Annotated[str, Field(min_length=1, max_length=150)]
+BusEndpoint = BusStop | Annotated[list[BusStop], Field(min_length=1, max_length=20)]
 ToolName = Literal["how_to", "search_datasets", "get_dataset_info", "read_dataset",
-                   "find_parking", "find_bus_routes", "get_bus_route_stops"]
+                   "find_parking", "find_bus_stops", "find_bus_routes", "get_bus_route_stops"]
 ParkingSpaceType = Literal["any", "car", "light_car", "motorcycle", "electric_car",
                            "electric_motorcycle", "accessible"]
 PARKING_SPACE_FIELDS = {
@@ -109,6 +114,30 @@ async def call(operation, *args, **kwargs):
 @mcp.tool(annotations=READ_ONLY)
 def how_to(tool: ToolName | None = None) -> dict[str, Any]:
     """Get an overview, or pass a tool name for its parameters, example calls and limitations."""
+    bus_from_gps = {
+        "steps": [
+            {"tool": "find_bus_stops", "arguments": {"latitude": 22.200277, "longitude": 113.538819,
+                                                     "radius_m": 300, "limit": 3},
+             "example_codes": ["M124_1", "M201_1", "M127_1"]},
+            {"tool": "find_bus_stops", "arguments": {"latitude": 22.197, "longitude": 113.5535,
+                                                     "radius_m": 300, "limit": 3},
+             "example_codes": ["M117_1", "M118_1", "M62_3"]},
+            {"tool": "find_bus_routes", "arguments": {"from_stop": ["M124_1", "M201_1", "M127_1"],
+                                                      "to_stop": ["M117_1", "M118_1", "M62_3"],
+                                                      "max_transfers": 0},
+             "example_journey": {"route_no": "3", "board_code": "M127_1", "alight_code": "M118_1"}},
+        ],
+        "guidance": [
+            "Use the codes in stops[].code from your actual discovery results for each endpoint. "
+            "The example codes and journey come from the catalogue snapshot updated on 2026-12-15.",
+            "If either list is empty, check that GPS pin or adjust its search radius before routing.",
+            "Keep both routing radii at 0 to search only the listed poles. "
+            "Routing treats listed poles as equally eligible and does not rank by distance from the GPS pins.",
+            "To report distances from the GPS pins, match each journey's first board.code and last alight.code "
+            "to the corresponding discovery result's distance_m. Check source.retrieved_at across all calls "
+            "and refresh discovery if the routing snapshot has changed.",
+        ],
+    }
     guides = {
         "how_to": {
             "purpose": "Choose a tool and get an example request and source rules.",
@@ -181,23 +210,49 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
                          "Keep zero, unpublished counts and suspended reporting distinct. A selected space_type "
                          "includes published zero counts for that category."],
         },
+        "find_bus_stops": {
+            "purpose": "Find nearby bus stop poles and the routes serving them from WGS84 coordinates.",
+            "parameters": {
+                "latitude": "Required WGS84 latitude in decimal degrees, from -90 to 90.",
+                "longitude": "Required WGS84 longitude in decimal degrees, from -180 to 180.",
+                "radius_m": "Inclusive straight-line radius from 1 to 10,000 metres, default 500.",
+                "limit": "Return up to 1–20 stop poles, default 10.",
+            },
+            "example": {"latitude": 22.200277, "longitude": 113.538819, "radius_m": 300},
+            "returns": "Distance-ranked poles with official name, alias, full pole code, POLE_ID, WGS84 coordinates "
+                       "and route numbers from the static stop sequence. Includes radius total, coordinate coverage "
+                       "and the official ZIP source, catalogue update, retrieval time and cache age.",
+            "guidance": [
+                "Pass the candidate stops' code values as a list in from_stop or to_stop in find_bus_routes.",
+                "Keep separate poles even when their names match. Distance is a straight-line estimate "
+                "with no walking route or arrival time.",
+                "Check poles_without_coordinates when interpreting an empty list. "
+                "The lookup uses the same cached snapshot as the routing tools.",
+            ],
+            "workflow_example": bus_from_gps,
+            "verification_source": DSAT_BUS_PAGE,
+            "verification_policy": "For external verification use only the DSAT bus page and its official links.",
+        },
         "find_bus_routes": {
             "purpose": "Find direct and same-pole transfer bus journeys.",
             "parameters": {
-                "from_stop": "Verified origin stop name or pole code.",
-                "to_stop": "Verified destination stop name or pole code.",
-                "access_radius_m": "Straight-line radius around the origin pole from 0 to 600 metres, default 0.",
-                "egress_radius_m": "Straight-line radius around the destination pole from 0 to 600 metres, default 0.",
+                "from_stop": "Origin stop name, full pole code, or list of 1–20 full pole codes.",
+                "to_stop": "Destination stop name, full pole code, or list of 1–20 full pole codes.",
+                "access_radius_m": "Straight-line radius around each origin pole from 0 to 600 metres, default 0.",
+                "egress_radius_m": "Straight-line radius around each destination pole from 0 to 600 metres, default 0.",
                 "max_transfers": "Default 2. Use 0 for direct-only.",
                 "exclude_routes": "Omit these route numbers from all legs.",
                 "limit": "Return up to 1–20 journeys, default 5.",
             },
             "example": {"from_stop": "M67_1", "to_stop": "T320_1", "access_radius_m": 250},
+            "workflow_example": bus_from_gps,
             "returns": "Matched poles and ranked journeys with each leg's passenger label, boarding and alighting "
                        "poles, stop counts, access and egress distances, official ZIP version and cache age.",
             "guidance": [
                 "Check from_matches and to_matches before interpreting an empty journey list. "
                 "Resolve an unmatched place to a stop before drawing route conclusions.",
+                "Either endpoint can use a string or a list independently. Lists accept exact pole codes, "
+                "deduplicate matches and report any unknown codes as a parameter error.",
                 "Use the tool's computed journeys. Show several returned options when available and use "
                 "display_label for each leg. Keep A/B/C in the direction metadata.",
                 "These are static routes with same-pole transfers. Report straight-line distances as such. "
@@ -225,7 +280,7 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
         "cache_guidance": "Data tools report cache.hit, cache.age_seconds and cache.ttl_seconds. retrieved_at "
                           "is the original fetch time. Use record timestamps and catalogue dates for source freshness.",
         "steps": [
-            "Use a dedicated transport tool for nearby parking, bus journeys or route stops.",
+            "Use a dedicated transport tool for nearby parking, nearby bus stops, bus journeys or route stops.",
             "Call search_datasets with short official keywords. Try synonyms when a question has no matches.",
             "Call get_dataset_info to verify scope, resource IDs, formats and required API parameters.",
             "For raw records call read_dataset and follow next_offset until the needed records are covered. "
@@ -235,7 +290,8 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
         "examples": {
             "parking": "Use find_parking for 官也街, 氹仔客運碼頭 or known coordinates. "
                        "For raw feeds search 停車場 and 車位, follow next_offset, and join CP_ID to ID.",
-            "bus": "Use find_bus_routes with stop names or exact pole codes (including same-pole transfers). "
+            "bus": "Use the workflow_example in how_to(tool='find_bus_routes') to discover poles near both GPS pins "
+                   "and route between the two lists of codes. "
                    "Use get_bus_route_stops for the ordered stops of a route and direction.",
             "population": "Search 總人口, 本地人口 and 外地僱員. Check the census for 常住人口.",
             "economic": "Search 月工作收入中位數, 本地生產總值 and 人均本地生產總值. "
@@ -536,6 +592,28 @@ def bus_snapshot():
 
 
 @mcp.tool(annotations=READ_ONLY)
+async def find_bus_stops(
+    latitude: Annotated[float, Field(strict=True, ge=-90, le=90, allow_inf_nan=False)],
+    longitude: Annotated[float, Field(strict=True, ge=-180, le=180, allow_inf_nan=False)],
+    radius_m: Annotated[float, Field(strict=True, ge=1, le=10_000, allow_inf_nan=False)] = 500,
+    limit: Annotated[int, Field(strict=True, ge=1, le=20)] = 10,
+) -> dict[str, Any]:
+    """Find nearby public bus stop poles and route numbers using WGS84 GPS coordinates.
+
+    Results are sorted by straight-line distance, with ties broken by POLE_ID.
+    Distances do not represent walking routes or arrival times. Pass one full
+    pole code or a list of codes to find_bus_routes.
+    """
+    network, source = await call(bus_snapshot)
+    stops, total = await call(network.nearby_stops, latitude, longitude, radius_m, limit)
+    return {"origin": {"latitude": latitude, "longitude": longitude},
+            "coordinate_system": "WGS84", "distance_type": "straight_line",
+            "radius_m": radius_m, "stops_within_radius": total, "stops": stops,
+            "poles_without_coordinates": len(network.poles) - len(network.gps_positions),
+            "source": source}
+
+
+@mcp.tool(annotations=READ_ONLY)
 async def get_bus_route_stops(
     route_no: Annotated[str, Field(min_length=1, max_length=20)],
     direction: Literal["A", "B", "C"] | None = None,
@@ -553,8 +631,8 @@ async def get_bus_route_stops(
 
 @mcp.tool(annotations=READ_ONLY)
 async def find_bus_routes(
-    from_stop: Annotated[str, Field(min_length=1, max_length=150)],
-    to_stop: Annotated[str, Field(min_length=1, max_length=150)],
+    from_stop: BusEndpoint,
+    to_stop: BusEndpoint,
     max_transfers: Annotated[int, Field(ge=0, le=2)] = 2,
     exclude_routes: Annotated[list[str], Field(max_length=20)] | None = None,
     limit: Annotated[int, Field(ge=1, le=20)] = 5,
@@ -563,18 +641,19 @@ async def find_bus_routes(
 ) -> dict[str, Any]:
     """Find direct and same-pole transfer bus journeys between stop names or pole codes.
 
-    Try an exact name or code such as 關閘總站 or M1_2. If no exact match exists, match by stop-name
-    prefix and show the matched poles. Report a transfer only when the buses use the same
-    POLE_ID. When a short walk is acceptable, set access_radius_m or egress_radius_m (e.g. 300).
-    The radius is straight-line distance from the matched poles, not a verified walking route.
+    Each endpoint accepts a stop name, a pole code, or a list of 1–20 full pole codes such
+    as the code values returned by find_bus_stops. A single string can match a stop-name
+    prefix. Lists require exact pole codes. Report a transfer only when the buses use
+    the same POLE_ID. Access and egress radii expand the matches by straight-line
+    distance from each matched pole. Use 0 to restrict routing to those poles.
     Rank by transfers, then total straight-line access and egress distance, then stops travelled.
     Use each leg's display_label for passengers. Keep A/B/C in the direction metadata only.
     A null passenger_direction means the route data does not resolve an unambiguous destination
     label for that boarding pole. This is a static route search.
     """
     network, source = await call(bus_snapshot)
-    origins = await call(network.match_stops, from_stop)
-    destinations = await call(network.match_stops, to_stop)
+    origins = await call(network.match_route_endpoints, from_stop, "from_stop")
+    destinations = await call(network.match_route_endpoints, to_stop, "to_stop")
     access = network.nearby_poles(origins, access_radius_m)
     egress = network.nearby_poles(destinations, egress_radius_m)
     journeys = await call(network.journeys, origins, destinations, max_transfers, exclude_routes or (), limit,

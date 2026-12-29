@@ -13,6 +13,7 @@ Macau Data MCP lets agents search Macau government open data, check what dataset
 | `get_dataset_info` | Inspect dataset definitions, fields, and resources, including the HTTP method and parameters for the selected API |
 | `read_dataset` | Read JSON, XML, Excel, or UTF-8 CSV by UUID, list readable tables in ZIP archives, and read Shapefile DBF attributes |
 | `find_parking` | List nearby public car parks by distance, with vacancies by vehicle type, reporting status, vehicle entrances, and vacancy update times |
+| `find_bus_stops` | Find nearby bus stop poles and the routes serving them from WGS84 coordinates |
 | `find_bus_routes` | Find direct journeys and transfers at the same stop pole using stop names or pole codes |
 | `get_bus_route_stops` | List the full stop sequence, pole codes, and Macau Grid coordinates by route and direction |
 
@@ -106,6 +107,7 @@ The HTTP launcher binds to the loopback interface for local development and test
 
 - **How do I use these tools?** Call `how_to()` for an overview. Pass a tool name such as `{"tool":"find_bus_routes"}` for details and ready-to-use examples.
 - **Is there parking near Rua do Cunha?** Call `find_parking` with `{"place":"官也街"}`. You can also pass `{"place":"氹仔客運碼頭"}` for the Taipa Ferry Terminal or provide the `latitude` and `longitude` of your current location or destination. To get raw records for all of Taipa, use `read_dataset` to filter car park records by `zone_C`, read all vacancy records, and join them on the respective `CP_ID` and `ID` fields.
+- **How can I plan a bus trip between two map pins?** Call `find_bus_stops` for each pin, then pass each list of returned `code` values to `find_bus_routes` as `from_stop` and `to_stop`. See `how_to(tool="find_bus_routes")` for the complete three-call example.
 - **Which buses go from Border Gate to Barra besides route 1?** Call `find_bus_routes` with `{"from_stop":"關閘","to_stop":"媽閣","exclude_routes":["1"],"max_transfers":0}`. Omit `max_transfers` to allow up to two transfers. Use a pole code such as `M1_2` to specify a boarding point.
 - **Which stops does route 1 serve from Barra back to Border Gate?** Call `get_bus_route_stops` with `{"route_no":"1","direction":"B"}`. Omit the direction to get separate stop sequences by route ID and direction.
 - **What are Macau's total population, usual resident population, and non-resident worker count?** Search using the official term for each measure and check its statistical definition and reference period. Some Labour Affairs Bureau APIs require `year` and `month`, for example `{"year":"2026","month":"09"}`. Consult official publications for census indicators that the catalogue does not contain.
@@ -131,9 +133,13 @@ The server caches search results, raw resources and parking availability for 10 
 
 ## Bus route search proof of concept
 
-Both bus tools share the stop sequence and pole index built from the same official ZIP archive. `BUS_ROUTE_SEQ.xls` supplies the stop sequence. The tool groups rows by `ROUTE_ID` and `DIRECTION`, sorts by numeric `SEQ`, and uses rows that have a `POLE_ID`. It joins on `POLE_ID` to get stop names and poles from `BUS_POLE.dbf` and Macau Grid X/Y coordinates in metres from the WebServices version of `BUS_STOP.dbf`. [Bus route dataset](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+The bus tools share a cached stop sequence and pole index built from the same official ZIP archive. `BUS_ROUTE_SEQ.xls` supplies the stop sequence. The tool groups rows by `ROUTE_ID` and `DIRECTION`, sorts by numeric `SEQ`, and uses rows that have a `POLE_ID`. It joins on `POLE_ID` to get stop names and poles from `BUS_POLE.dbf` and Macau Grid X/Y coordinates in metres from the WebServices version of `BUS_STOP.dbf`. [Bus route dataset](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+
+`find_bus_stops` requires WGS84 latitude and longitude. It defaults to the nearest 10 poles within an inclusive 500 m radius. Set `radius_m` from 1 to 10,000 m and `limit` from 1 to 20. Each result includes the official name, alias, full pole `code`, `pole_id`, coordinates, straight-line distance and static route numbers. Poles with the same name appear separately. Check `poles_without_coordinates` for missing coverage. Distances describe proximity to each pole and the results give no walking directions or arrival estimates.
 
 `find_bus_routes` first looks for an exact stop name or code. If there is no exact match, it searches by the start of the stop name and lists the poles that matched. On each leg, the boarding stop must precede the alighting stop. For circular routes, the search uses the sequence available in the official data. Transfers in this proof of concept use the same `POLE_ID`. Walking between poles, resolving arbitrary places, service schedules, and wait times require additional data. Results include the ZIP members used, the portal update time, and the retrieval time.
+
+Each endpoint also accepts a list of 1–20 full pole codes, for example `{"from_stop":["M124_1","M127_1"],"to_stop":"M118_1"}`. Duplicate poles are searched once, and unknown codes produce a parameter error. With the default radii of 0, the listed poles are the only candidates. For each journey, look up its boarding and alighting codes in the discovery results to report straight-line distances from the original map pins.
 
 Use each leg's `display_label` for passengers, for example “Route 50 towards Coloane Village” (「50 號往路環市區」). `route_no` retains the public route number, and `direction` retains the A/B/C code for checking the data. The tool determines passenger-facing directions from official route names and stop sequences. For a circular route with a uniquely identifiable turnaround stop, it shows separate directions before and after that stop. If it cannot determine the passenger-facing direction, `display_label` shows only the route number and `passenger_direction` is `null`. The default limit is five distinct journeys, which can include both direct trips and transfers. Set `max_transfers=0` for direct trips only.
 
