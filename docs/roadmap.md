@@ -18,7 +18,7 @@
 ### 公開發佈
 
 - GitHub Pages 以 GitHub Actions 發佈 `site/`，入口提供繁體中文和英文。網站內容更新合併到 `master` 後會自動部署。[專案網站](https://windoc.github.io/macau-data-mcp/)
-- PyPI 和 MCP Registry 發佈順序、版本核對及安裝驗證集中記在專案規範。 [代碼更新及發佈](../AGENTS.md#代碼更新及發佈)
+- PyPI、MCP Registry 和 GitHub Release 的發佈順序、版本核對及安裝驗證集中記在專案規範。 [代碼更新及發佈](../AGENTS.md#代碼更新及發佈)
 
 ### 讓 `find_parking` 涵蓋私人商場停車場
 
