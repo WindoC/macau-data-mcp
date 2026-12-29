@@ -2,7 +2,7 @@
 
 <!-- mcp-name: io.github.WindoC/macau-data-mcp -->
 
-[繁體中文](https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md) · [Project website](https://windoc.github.io/macau-data-mcp/en/) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp)
+[繁體中文](https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md) · [Project website](https://windoc.github.io/macau-data-mcp/en/) · [Official MCP Registry](https://registry.modelcontextprotocol.io/?q=macau-data-mcp)
 
 Macau Data MCP lets agents search Macau government open data, check what datasets cover, and read source records as needed. It follows the FastMCP tool and agent guidance approach used by `macau-law-mcp`. Data comes from the government portal and the Macau government sources listed in its datasets.
 

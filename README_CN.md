@@ -1,6 +1,6 @@
 # Macau Data MCP
 
-[English](README.md) · [專案網站](https://windoc.github.io/macau-data-mcp/) · [Official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp)
+[English](README.md) · [專案網站](https://windoc.github.io/macau-data-mcp/) · [Official MCP Registry](https://registry.modelcontextprotocol.io/?q=macau-data-mcp)
 
 讓 Agent 搜尋澳門政府開放數據、核對資料集口徑，再按需讀取原始記錄。沿用 `macau-law-mcp` 的 FastMCP 工具與 Agent 指引做法。數據來自政府平台及資料集指向的澳門政府來源。
 
