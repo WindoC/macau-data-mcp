@@ -19,11 +19,13 @@ class FindParkingTest(unittest.TestCase):
         self.assertEqual(page["next_offset"], 1)
 
         with patch("macau_data_mcp.resolve") as resolve:
-            resolve.return_value = ("api", "title", (archive, "text/xml", "https://data.gov.mo/sample", 200))
+            resolve.side_effect = lambda *args, validate, **kwargs: (
+                "api", "title", (validate(archive), "text/xml", "https://data.gov.mo/sample", 200),
+            )
             records, _ = parking_feed("dataset", "CP_ID")
 
         self.assertEqual(list(records), ["1", "2"])
-        resolve.assert_called_once_with("dataset", "api", 0, {}, government_only=True)
+        self.assertEqual(resolve.call_args.args, ("dataset", "api", 0, {}))
 
     def test_rank_nearby_parking_even_when_no_vacancies_are_reported(self):
         origin = parking_origin(None, 22.15, 113.55)

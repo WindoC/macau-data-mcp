@@ -32,8 +32,6 @@ https://macau-data-mcp.fastmcp.app/mcp
 
 After installing `uv`, use the commands below to install the package from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/)
 
-The three live bus and diversion tools require version `0.1.5` or later. Check the PyPI release history for availability, or run from source using the instructions below.
-
 ```powershell
 uvx --python 3.12 macau-data-mcp
 ```
@@ -56,12 +54,12 @@ claude mcp get macau-data
 
 ## Install from a GitHub Release
 
-Install `uv` and Git and make sure `uvx` is available in your terminal. The commands below install Macau Data MCP from the GitHub `v0.1.5` tag and start it over STDIO. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to clone the repository or supply an API key. The first installation requires access to GitHub and PyPI. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.5)
+Install `uv` and Git. To install a specific GitHub release over STDIO, replace `RELEASE_TAG` in the command with the tag you select on GitHub, including its `v` prefix. The first installation requires access to GitHub and PyPI. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Releases](https://github.com/WindoC/macau-data-mcp/releases)
 
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
+codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@RELEASE_TAG macau-data-mcp
 codex mcp get macau-data
 ```
 
@@ -70,7 +68,7 @@ Open a new Codex session to use the server. [Codex MCP configuration](https://le
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@RELEASE_TAG macau-data-mcp
 claude mcp get macau-data
 ```
 
@@ -85,7 +83,7 @@ uv sync --locked
 uv run --locked macau-data-mcp --transport stdio
 ```
 
-The repository includes a Codex project configuration that starts `macau-data` over STDIO when you open a new trusted Codex session in this project. Run `codex mcp get macau-data` from the repository root to check the configuration. [`.codex/config.toml`](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/.codex/config.toml) · [Codex project settings](https://developers.openai.com/zh-Hans/docs/config-file/config-basic)
+The repository includes a Codex project configuration that starts `macau-data` over STDIO when you open a new trusted Codex session in this project. Run `codex mcp get macau-data` from the repository root to check the configuration. [`.codex/config.toml`](https://github.com/WindoC/macau-data-mcp/blob/master/.codex/config.toml) · [Codex project settings](https://developers.openai.com/zh-Hans/docs/config-file/config-basic)
 
 For clients that support `mcpServers`, use the example below and replace `<PROJECT_DIR>` with the absolute path to the repository root.
 
@@ -139,6 +137,8 @@ This version can read government HTTPS resources that do not require a portal lo
 
 The server caches search results, raw resources and parking availability for 10 minutes by default. Dataset info lasts 1 hour, the shared static bus index and diversion notices 6 hours, and parking details 24 hours. Both live bus tools share a 30-second cache per route and API direction. A cache hit preserves the original `retrieved_at`. Report parking availability using the record's `updated_at` in Macau time. [Cache configuration](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md#快取)
 
+Eligible upstream reads retry transient failures within a configurable deadline. Live bus queries retain successful directions and report `upstream_error` for directions that fail. [Retry and timeout settings](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md#上游重試及時限)
+
 ## Bus route search proof of concept
 
 The bus tools share a cached stop sequence and pole index built from the same official ZIP archive. `BUS_ROUTE_SEQ.xls` supplies the stop sequence. The tool groups rows by `ROUTE_ID` and `DIRECTION`, sorts by numeric `SEQ`, and uses rows that have a `POLE_ID`. It joins on `POLE_ID` to get stop names and poles from `BUS_POLE.dbf` and Macau Grid X/Y coordinates in metres from the WebServices version of `BUS_STOP.dbf`. [Bus route dataset](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
@@ -172,12 +172,12 @@ python fetch_dataset.py ea50a770-cc35-47cc-a3ba-7f60092d4bc4
 
 Run the local regression suite with `uv run --locked python -m unittest discover -s tests`. Open a separate Codex session to test the registered MCP server with either question set below.
 
-- [Car park search test questions](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/parking-test-questions.md)
-- [Bus route search test questions](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/bus-route-test-questions.md)
-- [Previous acceptance test results](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/mcp-acceptance-2026-12-26.md)
+- [Car park search test questions](https://github.com/WindoC/macau-data-mcp/blob/master/docs/parking-test-questions.md)
+- [Bus route search test questions](https://github.com/WindoC/macau-data-mcp/blob/master/docs/bus-route-test-questions.md)
+- [Previous acceptance test results](https://github.com/WindoC/macau-data-mcp/blob/master/docs/mcp-acceptance-2026-12-26.md)
 
 ## Other project documentation
 
-- [Catalogue research and search tests](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/research.md)
-- [Data resources and retrieval tests](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/resource-access.md)
-- [Architecture](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/architecture.md) · [Roadmap](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/roadmap.md)
+- [Catalogue research and search tests](https://github.com/WindoC/macau-data-mcp/blob/master/docs/research.md)
+- [Data resources and retrieval tests](https://github.com/WindoC/macau-data-mcp/blob/master/docs/resource-access.md)
+- [Architecture](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md) · [Roadmap](https://github.com/WindoC/macau-data-mcp/blob/master/docs/roadmap.md)

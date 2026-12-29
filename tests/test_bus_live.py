@@ -2,7 +2,7 @@ import json
 import unittest
 from unittest.mock import patch
 
-from bus_live import arrivals_for_pole, join_live_direction, load_bus_diversions, load_live_direction
+from bus_live import arrivals_for_pole, join_live_direction, load_bus_diversions, parse_diversions, parse_live_direction
 
 
 class LiveFeedValidationTest(unittest.TestCase):
@@ -13,9 +13,9 @@ class LiveFeedValidationTest(unittest.TestCase):
             b'{"header":"000","data":{"routeInfo":null}}',
             b'{"header":"000","data":{"routeInfo":[{"staCode":"M127","busInfo":[null]}]}}',
         ):
-            with self.subTest(payload=payload), patch("bus_live.fetch", return_value=(payload, None, None, 200)):
+            with self.subTest(payload=payload):
                 with self.assertRaises(ValueError):
-                    load_live_direction("102", 0)
+                    parse_live_direction(payload)
 
     def test_invalid_diversion_payloads_do_not_look_like_empty_notices(self):
         for payload in (
@@ -24,15 +24,18 @@ class LiveFeedValidationTest(unittest.TestCase):
             b'{"status":"000","data":{"msgList":[{"time":"","suspendBusStop":[]}]}}',
             b'{"status":"000","data":{"msgList":[{"time":"Now","temporaryBusStop":[null]}]}}',
         ):
-            with self.subTest(payload=payload), patch("bus_live.fetch", return_value=(payload, None, None, 200)):
+            with self.subTest(payload=payload):
                 with self.assertRaises(ValueError):
-                    load_bus_diversions("26A")
+                    parse_diversions(payload)
 
     def test_notice_preserves_last_bus_period_and_can_omit_alternative_stops(self):
         document = {"status": "000", "data": {"msgList": [
             {"time": "2026年12月31日<br />尾班車", "suspendBusStop": [{"suspendStop": "M127 海邊新街"}]},
         ]}}
-        with patch("bus_live.fetch", return_value=(json.dumps(document).encode(), None, None, 200)):
+        def fetch(url, *, validate, **kwargs):
+            return validate(json.dumps(document).encode()), None, url, 200
+
+        with patch("bus_live.fetch", side_effect=fetch):
             notice, = load_bus_diversions("26A")["notices"]
         self.assertEqual(notice["period"], "2026年12月31日\n尾班車")
         self.assertEqual(notice["alternative_stops"], [])

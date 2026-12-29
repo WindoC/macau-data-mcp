@@ -1,0 +1,294 @@
+import io
+import json
+import ssl
+import unittest
+from collections import Counter
+from concurrent.futures import Future, ThreadPoolExecutor
+from dataclasses import replace
+from email.message import Message
+from http.client import IncompleteRead
+from threading import Event
+from time import monotonic
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, urlsplit
+
+from fastmcp import Client
+
+import macau_data_mcp as server
+import upstream
+from bus_routes import BusNetwork
+from fetch_dataset import PORTAL_API, fetch
+from macau_cache import TTLCache
+from upstream import DeadlineExceeded, RetryPolicy, UpstreamError
+
+
+URL = f"{PORTAL_API}/datadir/search"
+LIVE_3 = b'{"header":"000","data":{"routeInfo":[{"staCode":"M127/1","busInfo":[]}]}}'
+LIVE_17 = b'{"header":"000","data":{"routeInfo":[{"staCode":"M124","busInfo":[]}]}}'
+
+
+class Response(io.BytesIO):
+    status = 200
+
+    def __init__(self, data=b"{}", content_type="application/json"):
+        super().__init__(data)
+        self.headers = Message()
+        self.headers["Content-Type"] = content_type
+
+    def geturl(self):
+        return URL
+
+
+def http_error(status, after=None):
+    headers = Message()
+    headers["Content-Type"] = "text/html"
+    if after is not None:
+        headers["Retry-After"] = after
+    return HTTPError(URL, status, "untrusted reason", headers, io.BytesIO(b"private payload"))
+
+
+def routes_at_pole(*numbers):
+    return BusNetwork(
+        [{"ROUTE_NO": number, "ROUTE_ID": number, "DIRECTION": "A", "NAME": "海邊新街",
+          "SEQ": 1, "POLE_ID": 127} for number in numbers],
+        [{"POLE_ID": 127, "SID": 127, "P_NAME": "海邊新街", "P_ALIAS": "M127_1", "ALIAS": "M127"}], [],
+    )
+
+
+class RetryTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 100
+        self.sleeps = []
+        self.open = Mock()
+        self.enterContext(patch("fetch_dataset.build_opener", return_value=SimpleNamespace(open=self.open)))
+        self.enterContext(patch.object(upstream, "monotonic", side_effect=lambda: self.now))
+        self.enterContext(patch.object(upstream, "sleep", side_effect=self.sleep))
+        self.enterContext(patch.object(upstream, "uniform", side_effect=lambda low, high: high))
+        self.enterContext(patch.object(upstream, "POLICY", RetryPolicy(operation_timeout=5)))
+
+    def sleep(self, delay):
+        self.sleeps.append(delay)
+        self.now += delay
+
+    def test_transient_connection_read_and_http_failures(self):
+        for error in (URLError(TimeoutError()), ConnectionResetError(), IncompleteRead(b""),
+                      http_error(408), http_error(500), http_error(502), http_error(503), http_error(504)):
+            with self.subTest(error=error), self.assertLogs(upstream.logger, "INFO") as logs:
+                self.sleeps.clear()
+                self.open.reset_mock()
+                self.open.side_effect = [error, Response()]
+                self.assertEqual(fetch(URL, method="POST", body={}, government_only=True)[0], b"{}")
+                self.assertEqual(self.open.call_count, 2)
+                self.assertEqual(self.sleeps, [0.5])
+                self.assertEqual([json.loads(row.message)["outcome"] for row in logs.records], ["retry", "success"])
+
+    def test_retry_after_and_persistent_failure(self):
+        self.open.side_effect = [http_error(429, "2"), http_error(503), Response()]
+        fetch(URL, government_only=True)
+        self.assertEqual(self.sleeps, [2, 1.0])
+
+        self.open.reset_mock()
+        self.open.side_effect = [http_error(429, "9")]
+        with self.assertRaisesRegex(UpstreamError, "429.*retry would exceed deadline"):
+            fetch(URL, government_only=True)
+        self.open.assert_called_once()
+
+        self.open.side_effect = [http_error(503) for _ in range(3)]
+        with self.assertRaisesRegex(UpstreamError, "503.*3 attempts"):
+            fetch(URL, government_only=True)
+
+    def test_permanent_errors_unknown_post_and_disabled_retries(self):
+        for error in (http_error(400), http_error(401), http_error(403), http_error(404),
+                      URLError(ssl.SSLCertVerificationError("certificate details"))):
+            self.open.reset_mock()
+            self.open.side_effect = error
+            with self.assertRaises(UpstreamError):
+                fetch(URL, government_only=True)
+            self.open.assert_called_once()
+        self.open.reset_mock()
+        self.open.side_effect = http_error(503)
+        with self.assertRaisesRegex(UpstreamError, "1 attempt"):
+            fetch(f"{PORTAL_API}/other", method="POST", government_only=True)
+        self.open.assert_called_once()
+        with patch.object(upstream, "POLICY", replace(upstream.POLICY, retries=0)):
+            self.open.reset_mock()
+            self.open.side_effect = http_error(503)
+            with self.assertRaisesRegex(UpstreamError, "1 attempt"):
+                fetch(URL, government_only=True)
+            self.open.assert_called_once()
+        self.assertEqual(self.sleeps, [])
+
+    def test_diagnostics_exclude_query_path_credentials_and_body(self):
+        self.open.side_effect = http_error(403)
+        with self.assertLogs(upstream.logger, "WARNING") as logs:
+            with self.assertRaises(UpstreamError) as error:
+                fetch("https://dsat.apigateway.data.gov.mo/path-secret?token=query-secret",
+                      app_code="auth-secret", government_only=True)
+        message = logs.records[0].message + str(error.exception)
+        for secret in ("path-secret", "query-secret", "auth-secret", "private payload", "untrusted reason"):
+            self.assertNotIn(secret, message)
+
+
+class SingleFlightRetryTest(unittest.TestCase):
+    def test_waiters_share_retry_and_shorter_deadline_leaves_leader_running(self):
+        sleeping, resume, follower_waiting = Event(), Event(), Event()
+
+        class ObservedFlight(Future):
+            def result(self, timeout=None):
+                follower_waiting.set()
+                return super().result(timeout)
+
+        def backoff(_):
+            sleeping.set()
+            self.assertTrue(resume.wait(2))
+
+        cache = TTLCache()
+        open_request = Mock(side_effect=[http_error(503), Response()])
+
+        def get():
+            return cache.get("search", "key", lambda: fetch(URL, government_only=True)[0])
+
+        with (
+            patch("macau_cache.Future", ObservedFlight),
+            patch("fetch_dataset.build_opener", return_value=SimpleNamespace(open=open_request)),
+            patch.object(upstream, "sleep", side_effect=backoff),
+            ThreadPoolExecutor(2) as pool,
+        ):
+            leader = pool.submit(get)
+            try:
+                self.assertTrue(sleeping.wait(2))
+                token = upstream.TOOL_DEADLINE.set(monotonic() + 0.05)
+                try:
+                    with self.assertRaises(DeadlineExceeded):
+                        get()
+                finally:
+                    upstream.TOOL_DEADLINE.reset(token)
+                follower_waiting.clear()
+                follower = pool.submit(get)
+                self.assertTrue(follower_waiting.wait(2))
+            finally:
+                resume.set()
+            self.assertEqual(leader.result(timeout=2), follower.result(timeout=2))
+            self.assertTrue(get()[1]["hit"])
+            self.assertEqual(open_request.call_count, 2)
+
+
+class MCPUpstreamTest(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.counts = Counter()
+        self.now = 0
+        self.fail_parking = False
+        self.fail_live = False
+        self.open = Mock(side_effect=self.respond)
+        self.enterContext(patch("fetch_dataset.build_opener", return_value=SimpleNamespace(open=self.open)))
+        self.enterContext(patch.object(server, "CACHE", TTLCache(clock=lambda: self.now)))
+        self.enterContext(patch.object(upstream, "sleep"))
+
+    def respond(self, request, timeout):
+        url = urlsplit(request.full_url)
+        path = url.path
+        key = (path, url.query)
+        self.counts[key] += 1
+        first = self.counts[key] == 1
+        feeds = {server.PARKING_DETAILS: (6, "car_park_detail"),
+                 server.PARKING_AVAILABILITY: (5, "car_park_maintance")}
+        if path.startswith("/datadir/detail/"):
+            api, _ = feeds[path.rsplit("/", 1)[1]]
+            data = {"title": "Parking", "info": {"openType": 0}, "apis": [{"apiId": api}]}
+        elif path.startswith("/api/"):
+            endpoint, = (endpoint for api, endpoint in feeds.values() if path.endswith(f"/{api}"))
+            data = {"apiStatus": "RELEASED", "httpMethod": "GET",
+                    "apiPath": f"https://dsat.apigateway.data.gov.mo/{endpoint}"}
+        elif path == "/car_park_detail":
+            payload = b'<CarPark><Park CP_ID="1" X_coords="22.15355" Y_coords="113.55702" NameC="Example" CarParkEntryC="Street" Lcar_price_C="4"/></CarPark>'
+            return Response(b"<CarPark>" if first or self.fail_parking else payload, "text/xml")
+        elif path == "/car_park_maintance":
+            payload = b'<CarPark><Park ID="1" Car_CNT="2" maintenance="0" Time="12/29/2026 8:00:00 AM"/></CarPark>'
+            return Response(b"<html/>" if first else payload, "text/html" if first else "text/xml")
+        else:
+            query = parse_qs(url.query)
+            if query["routeName"] == ["17"]:
+                if first:
+                    raise URLError(TimeoutError())
+                return Response(LIVE_17)
+            if query["dir"] == ["1"] and self.fail_live:
+                raise http_error(503)
+            return Response(b'{"header":' if first else LIVE_3, "text/html")
+        return Response(json.dumps({"code": 0, "data": data}).encode())
+
+    async def test_parking_recovery_and_persistent_parse_error_are_cached_correctly(self):
+        arguments = {"place": "官也街", "space_type": "light_car", "limit": 3}
+        async with Client(server.mcp) as client:
+            with self.assertLogs(upstream.logger, "INFO") as logs:
+                result = (await client.call_tool("find_parking", arguments)).data
+            self.assertEqual(result["parking"][0]["available_spaces"], 2)
+            retries = [json.loads(row.message) for row in logs.records if '"outcome": "retry"' in row.message]
+            self.assertEqual({row["reason"] for row in retries}, {"invalid_xml", "unexpected_xml_root"})
+            self.assertIn("html", {row["xml_root"] for row in retries})
+            cached = (await client.call_tool("find_parking", arguments)).data
+            self.assertTrue(all(item["cache"]["hit"] for item in cached["sources"].values()))
+            self.assertEqual(self.counts[("/car_park_detail", "")], 2)
+            self.assertEqual(self.counts[("/car_park_maintance", "")], 2)
+
+            self.now = 86400
+            self.fail_parking = True
+            result = await client.call_tool("find_parking", arguments, raise_on_error=False)
+            self.assertTrue(result.is_error)
+            self.assertIn("Upstream error", str(result.content))
+            self.assertIn("valid XML (3 attempts)", str(result.content))
+            self.assertNotIn("INVALID_ARGUMENT", str(result.content))
+            self.fail_parking = False
+            recovered = (await client.call_tool("find_parking", arguments)).data
+            self.assertFalse(recovered["sources"]["parking_details"]["cache"]["hit"])
+            self.assertEqual(self.counts[("/car_park_detail", "")], 6)
+
+    async def test_live_routes_partial_failure_aliases_and_expiry(self):
+        with (
+            patch.object(server, "load_bus_network", return_value=(routes_at_pole(3), {})) as static,
+            self.assertLogs(upstream.logger, "INFO"),
+        ):
+            async with Client(server.mcp) as client:
+                result = (await client.call_tool("get_bus_live_positions", {"route_no": "17", "direction": 0})).data
+                self.assertEqual(result["directions"][0]["status"], "ok")
+                result = (await client.call_tool("get_bus_live_positions", {"route_no": "3"})).data
+                self.assertEqual([row["status"] for row in result["directions"]], ["ok", "ok"])
+                for code in ("M127_1", "M127/1"):
+                    result = (await client.call_tool("get_bus_arrivals", {"stop_code": code, "route_no": "3"})).data
+                    self.assertEqual(result["stop"]["code"], "M127_1")
+                    self.assertTrue(all(row["source"]["cache"]["hit"] for row in result["directions"]))
+
+                self.now = 30
+                self.fail_live = True
+                result = (await client.call_tool("get_bus_live_positions", {"route_no": "3"})).data
+                self.assertEqual([row["status"] for row in result["directions"]], ["ok", "upstream_error"])
+                self.assertIn("3 attempts", result["directions"][1]["error"])
+                self.assertFalse(result["directions"][0]["source"]["cache"]["hit"])
+                static.assert_called_once()
+                self.assertEqual(self.counts[("/macauweb/routestation/bus", "routeName=3&dir=1")], 5)
+
+    async def test_arrivals_fan_out_returns_partial_result_at_tool_deadline(self):
+        unblock = Event()
+
+        def block_other_directions(request, timeout):
+            if urlsplit(request.full_url).query != "routeName=3&dir=0":
+                unblock.wait(3)
+            return Response(LIVE_3)
+
+        self.open.side_effect = block_other_directions
+        with (
+            patch.object(upstream, "POLICY", RetryPolicy(tool_timeout=0.5)),
+            patch.object(server, "load_bus_network", return_value=(routes_at_pole(3, 4, 5, 6, 7), {})),
+        ):
+            async with Client(server.mcp) as client:
+                try:
+                    start = monotonic()
+                    result = (await client.call_tool("get_bus_arrivals", {"stop_code": "M127_1"})).data
+                    self.assertLess(monotonic() - start, 2)
+                    self.assertEqual(result["routes_checked"], ["3", "4", "5", "6", "7"])
+                    self.assertEqual([row["status"] for row in result["directions"]], ["ok"] + ["upstream_error"] * 9)
+                    self.assertTrue(all("deadline" in row["error"] for row in result["directions"][1:]))
+                    self.assertLessEqual(self.open.call_count, 5)  # Four blocked directions and one success.
+                finally:
+                    unblock.set()

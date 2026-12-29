@@ -14,6 +14,7 @@ import bus_live
 import macau_data_mcp as server
 from bus_routes import BusNetwork
 from macau_cache import TTLCache
+from upstream import UpstreamError
 
 
 DATASET_ID = "3546225a-2a34-4645-b01e-6752aed03993"
@@ -43,18 +44,19 @@ def sample_upstream():
         nonlocal failed_once, bus_failed_once
         if dataset_id == server.PARKING_DETAILS:
             return "api", "Details", (
-                b'<CarPark><Park CP_ID="1" X_coords="22.15" Y_coords="113.55" '
-                b'NameC="Example" CarParkEntryC="Street"/></CarPark>', "text/xml", SOURCE, 200,
+                kwargs["validate"](b'<CarPark><Park CP_ID="1" X_coords="22.15" Y_coords="113.55" '
+                                   b'NameC="Example" CarParkEntryC="Street"/></CarPark>'), "text/xml", SOURCE, 200,
             )
         if dataset_id == server.PARKING_AVAILABILITY:
             return "api", "Availability", (
-                b'<CarPark><Park ID="1" Car_CNT="0" maintenance="0" Time="12/27/2026 9:00:00 AM"/></CarPark>',
+                kwargs["validate"](
+                    b'<CarPark><Park ID="1" Car_CNT="0" maintenance="0" Time="12/27/2026 9:00:00 AM"/></CarPark>'),
                 "text/xml", SOURCE, 200,
             )
         if dataset_id == server.BUS_ROUTES:
             if not bus_failed_once:
                 bus_failed_once = True
-                raise OSError("Bus dataset temporarily unavailable")
+                raise UpstreamError("Bus dataset temporarily unavailable")
             return "file", "Routes", (b"fixture", "application/zip", SOURCE, 200)
         year = params["from_year"]
         if year == 2022 and not failed_once:
@@ -63,7 +65,7 @@ def sample_upstream():
         records = [{"year": year, "month": month} for month in range(1, 4)]
         return "api", "Arrivals", (json.dumps(records).encode(), "application/json", SOURCE, 200)
 
-    def fetch_live(url, **kwargs):
+    def fetch_live(url, *, validate, **kwargs):
         nonlocal live_failed_once, diversion_failed_once
         if url == bus_live.DSAT_BUS_DIVERSION_API:
             number = kwargs["form"]["routeName"]
@@ -75,7 +77,8 @@ def sample_upstream():
                  "suspendBusStop": [{"suspendStop": "T324/2 澳門運動場"}],
                  "temporaryBusStop": [{"temporaryStop": "T324/2 澳門運動場的附近臨時站"}]}
             ]
-            return json.dumps({"status": "000", "data": {"msgList": notices}}).encode(), "text/html", url, 200
+            data = validate(json.dumps({"status": "000", "data": {"msgList": notices}}).encode())
+            return data, "text/html", url, 200
         args = parse_qs(urlsplit(url).query)
         if args["routeName"] != ["1"]:
             data = {}
@@ -95,7 +98,7 @@ def sample_upstream():
                                                {"busCode": "fixture-c", "busPlate": "AA1003",
                                                 "status": "1", "busType": "3"}]},
             ]}
-        return json.dumps({"header": "000", "data": data}).encode(), "text/html", url, 200
+        return validate(json.dumps({"header": "000", "data": data}).encode()), "text/html", url, 200
 
     with (
         patch.object(server, "CACHE", TTLCache(clock=lambda: now[0])),

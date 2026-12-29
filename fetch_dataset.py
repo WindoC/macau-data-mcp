@@ -1,10 +1,14 @@
 """Fetch one public resource from the Macau government open data platform."""
 
 import argparse
+import errno
 import io
 import json
-import sys
+import re
+import socket
+import ssl
 from datetime import datetime, timezone
+from http.client import HTTPException, IncompleteRead, RemoteDisconnected
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
@@ -13,10 +17,19 @@ from uuid import UUID
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+from upstream import (RETRYABLE_STATUSES, AttemptError, PayloadError, UpstreamError,
+                      remaining, request_with_retry)
+
 
 PORTAL_API = "https://api.data.gov.mo"
 DSAT_BUS_DIVERSION_API = "https://bis.dsat.gov.mo:37011/its/RouteChangeMsg/getNewValid.html"
 MAX_BYTES = 32 * 1024 * 1024
+READ_ONLY_POSTS = frozenset({f"{PORTAL_API}/datadir/search", DSAT_BUS_DIVERSION_API})
+DIAGNOSTIC_PATHS = {
+    "/datadir/search", "/datadir/getdatadirurl", "/datadir/downloadSingleFile",
+    "/macauweb/routestation/bus", "/its/RouteChangeMsg/getNewValid.html",
+    "/car_park_detail", "/car_park_maintance",
+}
 
 
 def government_url(url):
@@ -29,13 +42,25 @@ def government_url(url):
 
 class GovernmentRedirects(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        government_url(newurl)
+        try:
+            government_url(newurl)
+        except ValueError:
+            fp.close()
+            raise AttemptError("redirect_rejected", status=code) from None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_only=False, timeout=30):
+def diagnostic_path(path):
+    # Catalogue-provided URLs can contain opaque credentials in the path.
+    if path in DIAGNOSTIC_PATHS or re.fullmatch(r"/(?:api/\d+|datadir/detail/[a-fA-F0-9-]{36})", path):
+        return path
+    return "/[redacted]"
+
+
+def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_only=False,
+          timeout=10, validate=None, gate=None):
     target = urlsplit(url)
-    if target.scheme != "https" or not target.hostname or target.username:
+    if target.scheme != "https" or not target.hostname or target.username is not None:
         raise ValueError("Expected an HTTPS resource URL without embedded credentials")
     # The official DSAT notice endpoint is the only initial nonstandard port exception.
     if government_only and url != DSAT_BUS_DIVERSION_API:
@@ -52,39 +77,98 @@ def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_
     elif body is not None:
         headers["Content-Type"] = "application/json; charset=utf-8"
         body = json.dumps(body, ensure_ascii=False).encode("utf-8")
-    request = Request(url, data=body, headers=headers, method=method)
     if app_code:
         if not target.hostname.endswith(".apigateway.data.gov.mo") or target.port not in (None, 443):
             raise ValueError("APPCODE requires a Macau government API gateway URL")
-        request.add_unredirected_header("Authorization", f"APPCODE {app_code}")
 
     open_request = build_opener(GovernmentRedirects()).open if government_only else urlopen
+    method = method.upper()
+
+    def attempt(deadline):
+        request = Request(url, data=body, headers=headers, method=method)
+        if app_code:
+            request.add_unredirected_header("Authorization", f"APPCODE {app_code}")
+        return read_response(open_request, request, timeout, deadline)
+
+    return request_with_retry(
+        target.hostname, diagnostic_path(target.path), attempt,
+        retryable=method in {"GET", "HEAD"} or (method == "POST" and url in READ_ONLY_POSTS),
+        validate=validate, gate=gate,
+    )
+
+
+def read_response(open_request, request, timeout, deadline):
+    status = content_type = None
     try:
-        with open_request(request, timeout=timeout) as response:
-            data = response.read(MAX_BYTES + 1)
-            if len(data) > MAX_BYTES:
-                raise ValueError("Resource exceeds the PoC's 32 MiB limit")
-            return data, response.headers.get_content_type(), response.geturl(), response.status
+        socket_timeout = min(timeout, remaining(deadline))
+        with open_request(request, timeout=socket_timeout) as response:
+            status = response.status
+            content_type = response.headers.get_content_type()
+            data = bytearray()
+            while len(data) <= MAX_BYTES:
+                remaining(deadline)
+                chunk = response.read1(min(64 * 1024, MAX_BYTES + 1 - len(data)))
+                if not chunk:
+                    if getattr(response, "length", None):
+                        raise IncompleteRead(b"")
+                    return bytes(data), content_type, response.geturl(), status
+                data.extend(chunk)
+            raise AttemptError("download_limit_exceeded", status=status, content_type=content_type)
     except HTTPError as error:
         with error:
-            raise ValueError(f"HTTP {error.code} from {target.hostname}{target.path}") from None
+            headers = error.headers
+            raise AttemptError("http_status", status=error.code, retryable=error.code in RETRYABLE_STATUSES,
+                               content_type=headers.get_content_type() if headers else None,
+                               retry_after=headers.get("Retry-After") if headers else None) from None
+    except (OSError, HTTPException) as error:
+        cause = error.reason if isinstance(error, URLError) else error
+        if isinstance(cause, ssl.SSLCertVerificationError):
+            reason, transient = "certificate_verification_failed", False
+        elif isinstance(cause, TimeoutError):
+            reason, transient = "connection_or_read_timeout", True
+        elif isinstance(cause, RemoteDisconnected):
+            reason, transient = "connection_reset", True
+        elif isinstance(cause, IncompleteRead):
+            reason, transient = "truncated_response", True
+        elif isinstance(cause, OSError) and (
+            cause.errno in {errno.ECONNRESET, errno.ECONNABORTED, errno.EPIPE, errno.ETIMEDOUT}
+            or getattr(cause, "winerror", None) in {10053, 10054, 10060}
+            or isinstance(cause, (ConnectionResetError, ConnectionAbortedError, BrokenPipeError))
+        ):
+            reason, transient = "connection_reset", True
+        elif isinstance(cause, socket.gaierror) and cause.errno == socket.EAI_AGAIN:
+            reason, transient = "temporary_dns_failure", True
+        else:
+            reason, transient = "network_failure", False
+        raise AttemptError(reason, retryable=transient, status=status, content_type=content_type) from None
+
+
+def decode_feed_json(data, feed):
+    try:
+        return json.loads(data)
+    except (ValueError, UnicodeError):
+        raise PayloadError(f"{feed} did not return valid JSON", category="invalid_json",
+                           retryable=True) from None
 
 
 def portal_data(path, *, method="GET", body=None):
-    document = json.loads(fetch(f"{PORTAL_API}{path}", method=method, body=body, government_only=True)[0])
-    if document.get("code") != 0 or document.get("data") is None:
-        raise ValueError(f"Portal returned no data for {path}")
-    return document["data"]
+    def validate(payload):
+        document = decode_feed_json(payload, "Portal")
+        if not isinstance(document, dict) or document.get("code") != 0 or document.get("data") is None:
+            raise PayloadError("Portal returned no data", category="application_status")
+        return document["data"]
+
+    return fetch(f"{PORTAL_API}{path}", method=method, body=body, government_only=True, validate=validate)[0]
 
 
 def dataset_detail(dataset_id):
     detail = portal_data(f"/datadir/detail/{dataset_id}")
     if not detail.get("title") or not detail.get("info"):
-        raise ValueError("Dataset has no public detail record")
+        raise UpstreamError("Dataset has no public detail record")
     return detail
 
 
-def resolve(dataset_id, kind, index, params, *, government_only=False, detail=None):
+def resolve(dataset_id, kind, index, params, *, government_only=False, detail=None, validate=None):
     if detail is None:
         detail = dataset_detail(dataset_id)
     if str(detail["info"].get("openType")) == "1":
@@ -119,7 +203,7 @@ def resolve(dataset_id, kind, index, params, *, government_only=False, detail=No
         elif method != "POST":
             raise ValueError(f"Unsupported API method: {method}")
         result = fetch(url, method=method, body=params if method == "POST" else None,
-                       app_code=detail.get("appCode"), government_only=government_only)
+                       app_code=detail.get("appCode"), government_only=government_only, validate=validate)
     return kind, detail["title"].split("☯", 1)[0], result
 
 

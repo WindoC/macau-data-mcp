@@ -1,18 +1,19 @@
 """Read DSAT bus snapshots and route diversion notices."""
 
-import json
 import re
 from datetime import datetime, timezone
 from html import unescape
 from threading import BoundedSemaphore
 from urllib.parse import urlencode
 
-from fetch_dataset import DSAT_BUS_DIVERSION_API, fetch
+from fetch_dataset import DSAT_BUS_DIVERSION_API, decode_feed_json, fetch
+from upstream import UpstreamError
 
 
 LIVE_URL = "https://bis.dsat.gov.mo/macauweb/routestation/bus"
 DIVERSION_PAGE = "https://bis.dsat.gov.mo:37011/its/routeChangeMsgWeb.html"
-LIVE_REQUESTS = BoundedSemaphore(4)
+LIVE_CONCURRENCY = 4
+LIVE_REQUESTS = BoundedSemaphore(LIVE_CONCURRENCY)
 VEHICLE_FIELDS = ("busCode", "busPlate", "busType", "status", "isFacilities", "passengerFlow", "speed")
 BUS_TYPE_LABELS = {"1": "大巴", "2": "中巴", "3": "小巴"}
 STATION_STATES = {"0": "reported_departed", "1": "reported_at_station"}
@@ -38,36 +39,30 @@ def notice_stops(entries, field):
     if entries is None:
         return []
     if not isinstance(entries, list):
-        raise ValueError("DSAT diversion feed returned an invalid stop list")
+        raise UpstreamError("DSAT diversion feed returned an invalid stop list")
     stops = []
     for entry in entries:
         text = entry.get(field) if isinstance(entry, dict) else None
         label = unescape(text).strip() if isinstance(text, str) else ""
         if not label:
-            raise ValueError("DSAT diversion feed returned an invalid stop description")
+            raise UpstreamError("DSAT diversion feed returned an invalid stop description")
         code = label.split(maxsplit=1)[0]
         stops.append({"station_code": code if re.fullmatch(r"[A-Z]+\d+(?:[/_]\d+)?", code) else None,
                       "label": label})
     return stops
 
 
-def load_bus_diversions(number):
-    payload, _, _, _ = fetch(DSAT_BUS_DIVERSION_API, method="POST", government_only=True, timeout=8,
-                             form={"lang": "zh_tw", "routeName": number})
-    retrieved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    try:
-        response = json.loads(payload)
-    except (ValueError, UnicodeError):
-        raise ValueError("DSAT diversion feed did not return valid JSON") from None
+def parse_diversions(payload):
+    response = decode_feed_json(payload, "DSAT diversion feed")
     if not isinstance(response, dict) or response.get("status") != "000":
-        raise ValueError("DSAT diversion feed did not return a successful application status")
+        raise UpstreamError("DSAT diversion feed did not return a successful application status")
     data = response.get("data")
     if not isinstance(data, dict) or not isinstance(data.get("msgList"), list):
-        raise ValueError("DSAT diversion feed returned an invalid notice list")
+        raise UpstreamError("DSAT diversion feed returned an invalid notice list")
     notices = []
     for entry in data["msgList"]:
         if not isinstance(entry, dict) or not isinstance(entry.get("time"), str) or not entry["time"].strip():
-            raise ValueError("DSAT diversion feed returned an invalid notice period")
+            raise UpstreamError("DSAT diversion feed returned an invalid notice period")
         notices.append({
             "period": unescape(re.sub(r"<br\s*/?>", "\n", entry["time"], flags=re.IGNORECASE)).strip(),
             "suspended_stops": notice_stops(entry.get("suspendBusStop"), "suspendStop"),
@@ -75,43 +70,53 @@ def load_bus_diversions(number):
         })
     offer = data.get("msgOffer")
     provider = offer.get("part2") if isinstance(offer, dict) else None
+    return notices, provider if isinstance(provider, str) else None
+
+
+def load_bus_diversions(number):
+    (notices, provider), _, _, _ = fetch(
+        DSAT_BUS_DIVERSION_API, method="POST", government_only=True, timeout=8,
+        form={"lang": "zh_tw", "routeName": number}, validate=parse_diversions,
+    )
+    retrieved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     page = f"{DIVERSION_PAGE}?{urlencode({'action': 'route', 'lang': 'zh_tw', 'routeName': number})}"
     return {"route_no": number, "notices": notices, "source": {
         "source": page, "api_source": DSAT_BUS_DIVERSION_API, "retrieved_at": retrieved_at,
-        "provider": provider if isinstance(provider, str) else None,
+        "provider": provider,
     }}
 
 
-def load_live_direction(number, direction):
-    url = f"{LIVE_URL}?{urlencode({'routeName': number, 'dir': direction})}"
-    with LIVE_REQUESTS:
-        payload, _, _, _ = fetch(url, government_only=True, timeout=8)
-    retrieved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
-    try:
-        response = json.loads(payload)
-    except (ValueError, UnicodeError):
-        raise ValueError("DSAT bus feed did not return valid JSON") from None
+def parse_live_direction(payload):
+    response = decode_feed_json(payload, "DSAT bus feed")
     if not isinstance(response, dict) or response.get("header") != "000":
-        raise ValueError("DSAT bus feed did not return a successful application status")
+        raise UpstreamError("DSAT bus feed did not return a successful application status")
     data = response.get("data")
     if not isinstance(data, dict):
-        raise ValueError("DSAT bus feed returned invalid route data")
+        raise UpstreamError("DSAT bus feed returned invalid route data")
     rows = data.get("routeInfo", [] if not data else None)
     if not isinstance(rows, list):
-        raise ValueError("DSAT bus feed returned an invalid station list")
+        raise UpstreamError("DSAT bus feed returned an invalid station list")
     stations = []
     for sequence, row in enumerate(rows, 1):
         if not isinstance(row, dict) or not isinstance(row.get("staCode"), str) or not row["staCode"].strip():
-            raise ValueError("DSAT bus feed returned an invalid station code")
+            raise UpstreamError("DSAT bus feed returned an invalid station code")
         vehicles = row.get("busInfo")
         if not isinstance(vehicles, list) or any(not isinstance(vehicle, dict) for vehicle in vehicles):
-            raise ValueError("DSAT bus feed returned an invalid vehicle list")
+            raise UpstreamError("DSAT bus feed returned an invalid vehicle list")
         stations.append({"sequence": sequence, "station_code": row["staCode"], "vehicles": [
             {field: vehicle[field] for field in VEHICLE_FIELDS
              if field in vehicle and isinstance(vehicle[field], (str, int, float, bool, type(None)))}
             for vehicle in vehicles
         ]})
     status = "ok" if stations else ("no_stations" if data else "route_not_found")
+    return status, stations
+
+
+def load_live_direction(number, direction):
+    url = f"{LIVE_URL}?{urlencode({'routeName': number, 'dir': direction})}"
+    (status, stations), _, _, _ = fetch(url, government_only=True, timeout=8,
+                                       validate=parse_live_direction, gate=LIVE_REQUESTS)
+    retrieved_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
     return {"route_no": number, "api_direction": direction, "status": status, "stations": stations,
             "source": {"source": url, "retrieved_at": retrieved_at, "observed_at": None}}
 

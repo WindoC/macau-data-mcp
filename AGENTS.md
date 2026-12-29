@@ -12,6 +12,13 @@
 - 重跑交通驗收可各自開啟新會話，先確認工具清單，再以 MCP 逐題執行並記錄來源、資料版本或快照時間。[停車場測試題目](docs/parking-test-questions.md) · [巴士路線測試題目](docs/bus-route-test-questions.md)
 - MCP 內的 `how_to()` 提供工具總覽，`how_to(tool="工具名稱")` 提供個別工具的參數、範例、回傳內容及限制。工具介面或資料口徑有變時，一併更新使用指引。
 
+## 代碼更新及發佈
+
+1. 每次改動使用者可見的行為，檢查 `README.md`、`README_CN.md`、相關 `docs/`、`how_to` 和 `site/`，更新受影響的用法、預設值及限制。一般安裝範例使用不指定套件版本的 PyPI 指令，文件連到持續更新的頁面。指定版本的重現步驟和相容性說明可保留版本號。
+2. 準備發佈時，對齊 `pyproject.toml`、`uv.lock`、MCP 伺服器和 `server.json` 內的伺服器及 PyPI 套件版本。保留英文 README 的 `mcp-name` 標記。執行 `uv sync --locked`、測試及 `uv build --no-sources`，再於專案目錄外驗證 wheel 可安裝和啟動。
+3. 發佈 PR 合併後，在 `master` 執行 **Publish to PyPI** 並勾選 `publish`。確認 PyPI 上的新版本可以安裝、啟動及列出預期工具，再在 `master` 執行 **Publish to MCP Registry**，核對 STDIO 的套件版本和公開 Streamable HTTP 端點。[PyPI 工作流程](.github/workflows/publish-pypi.yml) · [MCP Registry 工作流程](.github/workflows/publish-mcp.yml)
+4. 確認 PyPI 和 MCP Registry 的版本後，在 GitHub 建立同版本的 **Release**。使用 `v<版本>` 標籤，指向已合併至 `master` 並用來發佈套件的提交。發佈說明列出使用者可見的改動、必要的升級或相容性資訊，以及對應的 PR 或 issue。發佈後核對 Release 頁面、標籤和提交。[GitHub Releases](https://github.com/WindoC/macau-data-mcp/releases)
+
 ## 搜尋、取數及回答
 
 - 以簡短的官方名詞搜尋。整句或俗稱無結果時，試同義詞，例如 `外地工` → `外地僱員`、`泊車` → `停車場`、`空位` → `車位`。保留平台 UUID 及來源。
