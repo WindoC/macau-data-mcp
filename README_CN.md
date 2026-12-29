@@ -11,6 +11,7 @@
 | `get_dataset_info` | 查資料集定義、欄位和資源，並取得所選 API 的方法和參數 |
 | `read_dataset` | 按 UUID 讀取 JSON、XML、Excel 或 UTF-8 CSV，並可列出 ZIP 內可讀的資料表及讀取 Shapefile 的 DBF 屬性 |
 | `find_parking` | 按距離列出附近的公共停車場，附各類空位、發布狀態、車輛入口及車位更新時間 |
+| `find_bus_stops` | 用 WGS84 經緯度查附近巴士站牌及經停路線 |
 | `find_bus_routes` | 用站名或站牌編號找直達及同站牌轉車方案 |
 | `get_bus_route_stops` | 按路線及方向列出完整站序、站牌編號及澳門方格網座標 |
 
@@ -104,6 +105,7 @@ HTTP 啟動器綁定 loopback，供本機開發及測試。對外部署時需另
 
 - **想知道工具點用？** 先呼叫 `how_to()` 看工具總覽，再傳入 `{"tool":"find_bus_routes"}` 等工具名稱查詳細說明和可直接使用的範例。
 - **官也街附近仲有冇位泊車？** 呼叫 `find_parking`，傳入 `{"place":"官也街"}`。也可以用 `{"place":"氹仔客運碼頭"}`，或傳入目前位置或目的地的 `latitude`、`longitude`。如要查全個氹仔的原始記錄，可用 `read_dataset` 篩選停車場資料的 `zone_C`，讀齊車位記錄後以 `CP_ID`、`ID` 合併。
+- **呢個地圖定位點附近有咩巴士站？** 呼叫 `find_bus_stops`，傳入 `{"latitude":22.200277,"longitude":113.538819,"radius_m":300}`。可將回傳的 `code`（如 `M124_1`）傳給 `find_bus_routes` 的 `from_stop` 或 `to_stop`。
 - **關閘去媽閣，除咗 1 號仲有咩車？** 呼叫 `find_bus_routes`，傳入 `{"from_stop":"關閘","to_stop":"媽閣","exclude_routes":["1"],"max_transfers":0}`。省略 `max_transfers` 時可轉車最多兩次。可用 `M1_2` 等站牌編號限定上車點。
 - **1 號巴士由媽閣返關閘經邊啲站？** 呼叫 `get_bus_route_stops`，傳入 `{"route_no":"1","direction":"B"}`。省略方向會按路線 ID 和方向分別列出站序。
 - **澳門總人口、常住人口和外地僱員**。用各自的官方名詞搜尋，核對統計定義與參考期。勞工局部分 API 要求 `year` 和 `month`，例如 `{"year":"2026","month":"09"}`。目錄沒有命中的普查指標可另查官方刊物。
@@ -129,7 +131,9 @@ Excel 以第一個非空白列作表頭，`sheet` 可選取工作表。ZIP 回�
 
 ## 巴士搜尋 POC
 
-兩個巴士工具共用同一份官方 ZIP 建立的站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名、站牌，以及 WebServices 版 `BUS_STOP.dbf` 的澳門方格網 X/Y（米）。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+巴士工具共用從同一份官方 ZIP 建立並快取的站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名、站牌，以及 WebServices 版 `BUS_STOP.dbf` 的澳門方格網 X/Y（米）。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+
+`find_bus_stops` 必須提供 WGS84 經緯度，預設列出直線 500 米內最近的 10 個站牌。可設定 `radius_m` 為 1 至 10,000 米（含邊界），`limit` 為 1 至 20。結果含官方站名、站點別名、完整站牌 `code`、`pole_id`、經緯度、直線距離及靜態路線。同名站牌各自列出。`poles_without_coordinates` 為缺少可用座標的站牌數量。距離只反映站牌遠近，步行路線和到站時間須另查。
 
 `find_bus_routes` 精確比對站名或編號，無精確匹配時用站名開頭並列出實際匹配的站牌。每程上車站序須早於下車站序，循環線只搜尋官方資料已有的站序。POC 只接駁相同 `POLE_ID`，跨站牌步行、任意地名定位、班次及等車時間有待接入相應資料。結果附 ZIP 成員、平台更新及擷取時間。
 

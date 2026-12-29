@@ -21,7 +21,7 @@ STDIO 和 Streamable HTTP 使用同一套程序內記憶體快取。各程序按
 | `read_dataset` 原始資源 | `CACHE_DATASET_RESOURCE_TTL` | 600 |
 | 車位空位資料 | `CACHE_PARKING_AVAILABILITY_TTL` | 600 |
 | 停車場基本資料 | `CACHE_PARKING_DETAILS_TTL` | 86400 |
-| 兩個巴士工具共用的已解析索引 | `CACHE_BUS_NETWORK_TTL` | 21600 |
+| 巴士工具共用的已解析索引 | `CACHE_BUS_NETWORK_TTL` | 21600 |
 
 `CACHE_ENABLED` 預設為 `true`，可設為 `false` 停用。`CACHE_DEFAULT_TTL` 可覆蓋未個別設定的 TTL。TTL 使用正整數秒，小於 600 秒會調升至 600。容量可用 `CACHE_MAX_ENTRIES`（預設 128）和 `CACHE_MAX_BYTES`（預設 67,108,864，約 64 MiB）調校。位元組上限按已留存的 Python 物件估算，執行中的下載及解析另用程序記憶體。
 
@@ -34,5 +34,7 @@ STDIO 和 Streamable HTTP 使用同一套程序內記憶體快取。各程序按
 `find_parking` 獨立快取兩份完整資料，以停車場詳情的 `CP_ID` 對車位快照的 `ID` 合併。工具以停車場座標計算直線距離，保留獨立的車輛入口文字、各類空位、發布狀態及原始更新時間。預設依距離列出附近停車場，包括零空位、未報數量及暫停發布的場地。[停車場測試題目](parking-test-questions.md)
 
 `find_bus_routes` 與 `get_bus_route_stops` 共用 `bus_routes.py` 從同一份交通事務局 ZIP 建立的索引。程式按路線及方向排序站序，用 `POLE_ID` 對站牌和澳門方格網座標。行程搜尋可加入起點及終點附近站牌，轉乘只接駁同一站牌。方案按轉車次數、兩端直線距離合計和乘車站數排序。乘客用方向文字由路線名稱及站序判定，方向代碼另存資料欄。[巴士路線測試題目](bus-route-test-questions.md)
+
+`find_bus_stops` 使用同一個快取索引。以 WebServices 版 `BUS_STOP.dbf` 為主要座標來源，按 `POLE_ID` 用同一 ZIP 的 `BUS_POLE.shp` 補足缺漏。核對投影檔的橢球、投影參數及單位後，使用 EPSG:8433 和基準轉換 EPSG:8438 將站牌座標轉為 WGS84，以橢球面距離排序及篩選。路線清單取自站序，包含只在末站出現的路線。 [Macao Grid 定義](https://epsg.io/8433) · [WGS84 基準轉換](https://epsg.io/8438)
 
 Agent 負責把用戶的地名對應至查詢座標或參考站牌，再解釋工具列出的方案。對外核對巴士路線、站牌及改道時，只使用交通事務局巴士專頁及該頁連到的官方資料。[交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
