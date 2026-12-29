@@ -16,6 +16,9 @@ Macau Data MCP lets agents search Macau government open data, check what dataset
 | `find_bus_stops` | Find nearby bus stop poles and the routes serving them from WGS84 coordinates |
 | `find_bus_routes` | Find direct journeys and transfers at the same stop pole using stop names or pole codes |
 | `get_bus_route_stops` | List the full stop sequence, pole codes, and Macau Grid coordinates by route and direction |
+| `get_bus_live_positions` | Show the stations associated with reported buses by route and direction, with license plates and vehicle sizes |
+| `get_bus_arrivals` | Find approaching buses for an exact stop pole and distinguish vehicles already at the stop or reported departed |
+| `get_bus_diversions` | List official works and diversion notices by route, with effective periods, suspended stops, and alternatives |
 
 ## Connect to the hosted server
 
@@ -28,6 +31,8 @@ https://macau-data-mcp.fastmcp.app/mcp
 ## Install from PyPI
 
 After installing `uv`, use the commands below to install the package from PyPI and start the STDIO server. `uv` obtains Python 3.12 and package dependencies as needed. You do not need to supply an API key. Queries require access to Macau government data sources. [Install uv](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI package](https://pypi.org/project/macau-data-mcp/)
+
+The three live bus and diversion tools require version `0.1.5` or later. Check the PyPI release history for availability, or run from source using the instructions below.
 
 ```powershell
 uvx --python 3.12 macau-data-mcp
@@ -110,6 +115,9 @@ The HTTP launcher binds to the loopback interface for local development and test
 - **How can I plan a bus trip between two map pins?** Call `find_bus_stops` for each pin, then pass each list of returned `code` values to `find_bus_routes` as `from_stop` and `to_stop`. See `how_to(tool="find_bus_routes")` for the complete three-call example.
 - **Which buses go from Border Gate to Barra besides route 1?** Call `find_bus_routes` with `{"from_stop":"關閘","to_stop":"媽閣","exclude_routes":["1"],"max_transfers":0}`. Omit `max_transfers` to allow up to two transfers. Use a pole code such as `M1_2` to specify a boarding point.
 - **Which stops does route 1 serve from Barra back to Border Gate?** Call `get_bus_route_stops` with `{"route_no":"1","direction":"B"}`. Omit the direction to get separate stop sequences by route ID and direction.
+- **Where are the buses on route 102?** Call `get_bus_live_positions` with `{"route_no":"102"}` for both directions. To select one DSAT API direction, pass `"direction":0` or `"direction":1` and read the returned `display_label` where a ZIP direction is matched.
+- **Which buses are approaching Sea-Side Street?** Call `get_bus_arrivals` with `{"stop_code":"M127_1","limit":2}`. Pass `route_no` to check one route. Use `vehicles` for approaching buses and `busPlate` to identify each vehicle.
+- **Are there any diversions on route 26A?** Call `get_bus_diversions` with `{"route_no":"26A"}` and check the published period against the planned trip time.
 - **What are Macau's total population, usual resident population, and non-resident worker count?** Search using the official term for each measure and check its statistical definition and reference period. Some Labour Affairs Bureau APIs require `year` and `month`, for example `{"year":"2026","month":"09"}`. Consult official publications for census indicators that the catalogue does not contain.
 - **How have employment earnings, GDP, and GDP per capita changed over ten years?** Use `params: {"lang":"zh-MO","from_year":2016,"to_year":2025}` for the annual range and check `series.periodType` and `series.unit` in the response. Sum quarterly GDP within a year when the figures use a consistent statistical basis. Use official annual figures for median employment earnings.
 
@@ -129,7 +137,7 @@ This version can read government HTTPS resources that do not require a portal lo
 
 ## Data freshness
 
-The server caches search results, raw resources and parking availability for 10 minutes by default. Dataset info lasts 1 hour, the shared bus index 6 hours, and parking details 24 hours. A cache hit preserves the original `retrieved_at`. Report parking availability using the record's `updated_at` in Macau time. See the architecture guide for the cache fields, environment settings and limits. [Cache configuration](https://github.com/WindoC/macau-data-mcp/blob/v0.1.3/docs/architecture.md#快取)
+The server caches search results, raw resources and parking availability for 10 minutes by default. Dataset info lasts 1 hour, the shared static bus index and diversion notices 6 hours, and parking details 24 hours. Both live bus tools share a 30-second cache per route and API direction. A cache hit preserves the original `retrieved_at`. Report parking availability using the record's `updated_at` in Macau time. [Cache configuration](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md#快取)
 
 ## Bus route search proof of concept
 
@@ -144,6 +152,14 @@ Each endpoint also accepts a list of 1–20 full pole codes, for example `{"from
 Use each leg's `display_label` for passengers, for example “Route 50 towards Coloane Village” (「50 號往路環市區」). `route_no` retains the public route number, and `direction` retains the A/B/C code for checking the data. The tool determines passenger-facing directions from official route names and stop sequences. For a circular route with a uniquely identifiable turnaround stop, it shows separate directions before and after that stop. If it cannot determine the passenger-facing direction, `display_label` shows only the route number and `passenger_direction` is `null`. The default limit is five distinct journeys, which can include both direct trips and transfers. Set `max_transfers=0` for direct trips only.
 
 If passengers can walk to a different pole, pass `access_radius_m` or `egress_radius_m`, for example `{"from_stop":"M67_1","to_stop":"T320_1","access_radius_m":250}`. Set each radius independently. Both default to 0. The tool uses Macau Grid coordinates to calculate straight-line distances between candidate poles and the poles originally matched. It sorts by number of transfers, total straight-line distance at both ends, and number of stops travelled. The result's `access` and `egress` each include a reference pole and a straight-line distance. Verify actual walking routes and times separately. To check routes, poles, or temporary diversions externally, use the Transport Bureau's bus page and the official sources it links to. [Transport Bureau bus page](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
+
+## Live buses and diversions
+
+`get_bus_live_positions` preserves the source station code and station order, including repeated stops on circular routes. The DSAT API direction is `0` or `1`. The matched ZIP direction, when available, is `A`, `B` or `C`. `station_state` describes where DSAT reported the vehicle relative to its station row. The response gives the snapshot retrieval time.
+
+`get_bus_arrivals` accepts a full pole code such as `M127_1` or `M127/1`. It uses the ZIP routes that serve the pole and checks the live ordered stops for each direction. `stops_away` is a difference in station order. Vehicles reported at or departed from the target pole appear in separate lists. If the live and ZIP pole codes conflict, the affected pole can remain unmatched. The feed supplies no arrival time in minutes.
+
+`get_bus_diversions` preserves the published period and full stop labels, including temporary stops that share an original stop's code. Notices can include future dates. The tested feed supplies no direction per notice. [Transport Bureau bus information](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
 
 ## Original proof-of-concept commands
 
