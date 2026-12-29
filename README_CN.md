@@ -30,8 +30,6 @@ https://macau-data-mcp.fastmcp.app/mcp
 
 安裝 `uv` 後，可用以下指令從 PyPI 安裝套件並啟動 STDIO 伺服器。`uv` 會按需取得 Python 3.12 和套件依賴，無需自行提供 API key。查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [PyPI 套件](https://pypi.org/project/macau-data-mcp/)
 
-下述三個即時巴士及改道工具需要 `0.1.5` 或更新版本。可在 PyPI 查發佈記錄，或按下方說明從原始碼運行。
-
 ```powershell
 uvx --python 3.12 macau-data-mcp
 ```
@@ -54,12 +52,12 @@ claude mcp get macau-data
 
 ## 從 GitHub Release 安裝
 
-安裝 `uv` 和 Git，並確認終端機可執行 `uvx`。以下指令會從 GitHub 的 `v0.1.5` 標籤安裝 Macau Data MCP，並以 STDIO 啟動。`uv` 會按需取得 Python 3.12 和套件依賴，無需先 clone 專案或自行提供 API key。首次安裝需要連線到 GitHub 和 PyPI，查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Release](https://github.com/WindoC/macau-data-mcp/releases/tag/v0.1.5)
+安裝 `uv` 和 Git。如要從 GitHub 安裝指定版本並以 STDIO 啟動，請把指令中的 `RELEASE_TAG` 換成所選的 GitHub 發佈標籤，保留開頭的 `v`。首次安裝需要連線到 GitHub 和 PyPI，查詢時需要連線到澳門政府資料來源。 [uv 安裝說明](https://docs.astral.sh/uv/getting-started/installation/) · [GitHub Releases](https://github.com/WindoC/macau-data-mcp/releases)
 
 ### Codex
 
 ```powershell
-codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
+codex mcp add macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@RELEASE_TAG macau-data-mcp
 codex mcp get macau-data
 ```
 
@@ -68,7 +66,7 @@ codex mcp get macau-data
 ### Claude Code
 
 ```powershell
-claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@v0.1.5 macau-data-mcp
+claude mcp add --transport stdio --scope user macau-data -- uvx --python 3.12 --from git+https://github.com/WindoC/macau-data-mcp@RELEASE_TAG macau-data-mcp
 claude mcp get macau-data
 ```
 
@@ -158,6 +156,8 @@ Excel 以第一個非空白列作表頭，`sheet` 可選取工作表。ZIP 回�
 `get_bus_arrivals` 接受 `M127_1` 或 `M127/1` 等完整站牌碼。工具由 ZIP 找出經停路線，再逐方向核對即時站序。`stops_away` 是站序差，已回報在站和離站的車各自列出。遇到即時與 ZIP 站碼不符，部分站牌可能無法配對。資料沒有以分鐘計的預計到站時間。
 
 `get_bus_diversions` 保留公告時段和完整站牌文字，包括與原站共用站碼的臨時替代站。公告可以包含未生效安排。實測資料沒有逐筆提供行車方向。兩個即時工具共用按路線及方向的 30 秒快取，改道公告按路線快取 6 小時。 [交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965) · [快取設定](docs/architecture.md#快取)
+
+符合條件的上游讀取會在設定時限內重試暫時性錯誤。即時巴士查詢會保留成功的方向，失敗方向會回報 `upstream_error`。[重試及時限設定](docs/architecture.md#上游重試及時限)
 
 ## 原有 PoC 命令
 

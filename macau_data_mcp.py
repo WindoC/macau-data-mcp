@@ -73,7 +73,7 @@ class ToolDeadlineMiddleware(Middleware):
             TOOL_DEADLINE.reset(token)
 
 
-mcp = FastMCP("Macau Data MCP", version="0.1.5", instructions=INSTRUCTIONS,
+mcp = FastMCP("Macau Data MCP", version="0.1.6", instructions=INSTRUCTIONS,
               website_url="https://data.gov.mo/", middleware=[ToolDeadlineMiddleware()])
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
              "openWorldHint": True}
