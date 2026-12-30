@@ -7,7 +7,7 @@
 - 已用同一 UUID 命令列入口實測三類資源，並驗證 API 參數、原始檔儲存及網址資源選擇。[最小 PoC](resource-access.md#最小-poc)
 - 已加入 FastMCP server，提供搜尋、詳情、資料讀取及 Agent 操作說明，可在本機透過 stdio 或 Streamable HTTP 使用。[MCP 工具](../README_CN.md)
 - 已部署至 FastMCP Gateway，提供公開 Streamable HTTP 連線。 [公開 MCP 端點](https://macau-data-mcp.fastmcp.app/mcp)
-- 已實作程序內 TTL 快取，分頁共用原始資源，兩個巴士工具共用已解析的索引。STDIO 及 Streamable HTTP 回歸測試涵蓋快取命中與上游失敗後重試。[快取設定](architecture.md#快取)
+- 已實作程序內 TTL 快取，分頁共用原始資源，巴士工具共用已解析的索引。STDIO 及 Streamable HTTP 回歸測試涵蓋快取命中與上游失敗後重試。[快取設定](architecture.md#快取)
 - 已驗證巴士站 XLSX 跳過開頭空白列後可按原欄名篩選，並從巴士路線 ZIP 的 XLS 站序和 DBF 站名還原 1 號巴士雙向站序。後續可驗證更多來源的授權差異及地理圖形格式。
 - 已實測 `find_parking` 按座標排序公共停車場並顯示各類空位，以及 `find_bus_routes` 和 `get_bus_route_stops` 的直達、同站牌轉車、附近上落車站與完整站序查詢。[停車場測試題目](parking-test-questions.md) · [巴士路線測試題目](bus-route-test-questions.md) · [驗收紀錄](mcp-acceptance-2026-12-26.md)
 - 核對更新時間與原始內容的關係，確認自動查詢的頻率限制及資源存取條件。
@@ -18,7 +18,7 @@
 ### 公開發佈
 
 - GitHub Pages 以 GitHub Actions 發佈 `site/`，入口提供繁體中文和英文。網站內容更新合併到 `master` 後會自動部署。[專案網站](https://windoc.github.io/macau-data-mcp/)
-- 更新 Registry 時，對齊 `server.json`、PyPI 套件及專案版本。先在 `master` 執行 **Publish to PyPI**，勾選發佈，待 PyPI 公開版本包含 Registry 所需的 `mcp-name` 標記後，再執行 **Publish to MCP Registry**。Registry 使用 GitHub OIDC 驗證並登記 PyPI／STDIO 和公開 Streamable HTTP。[官方發佈說明](https://modelcontextprotocol.io/registry/github-actions) · [Registry 登記](https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp)
+- PyPI、MCP Registry 和 GitHub Release 的發佈順序、版本核對及安裝驗證集中記在專案規範。 [代碼更新及發佈](../AGENTS.md#代碼更新及發佈)
 
 ### 讓 `find_parking` 涵蓋私人商場停車場
 

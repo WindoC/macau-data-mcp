@@ -8,8 +8,12 @@ from sys import getsizeof
 from threading import Lock
 from time import monotonic
 
+from upstream import TOOL_DEADLINE, DeadlineExceeded, remaining
+
 
 MIN_TTL = 600
+BUS_LIVE_POLICY = "bus_live"
+BUS_DIVERSION_POLICY = "bus_diversions"
 POLICY_TTLS = {
     "search": 600,
     "dataset_info": 3600,
@@ -17,6 +21,8 @@ POLICY_TTLS = {
     "parking_availability": 600,
     "parking_details": 86400,
     "bus_network": 21600,
+    BUS_LIVE_POLICY: 30,
+    BUS_DIVERSION_POLICY: 21600,
 }
 
 
@@ -56,7 +62,8 @@ class TTLCache:
     def __init__(self, *, enabled=True, ttls=None, max_entries=128, max_bytes=64 * 1024 * 1024,
                  clock=monotonic):
         self.enabled = enabled
-        self.ttls = {policy: max(MIN_TTL, ttl) for policy, ttl in (ttls or POLICY_TTLS).items()}
+        self.ttls = {policy: max(1 if policy == BUS_LIVE_POLICY else MIN_TTL, ttl)
+                     for policy, ttl in (ttls or POLICY_TTLS).items()}
         self.max_entries = max_entries
         self.max_bytes = max_bytes
         self.clock = clock
@@ -81,7 +88,9 @@ class TTLCache:
             return value
 
         ttls = {
-            policy: number(f"CACHE_{policy.upper()}_TTL", number("CACHE_DEFAULT_TTL", default))
+            policy: number(f"CACHE_{policy.upper()}_TTL",
+                           default if policy in (BUS_LIVE_POLICY, BUS_DIVERSION_POLICY)
+                           else number("CACHE_DEFAULT_TTL", default))
             for policy, default in POLICY_TTLS.items()
         }
         return cls(enabled=enabled in {"true", "1", "yes", "on"}, ttls=ttls,
@@ -101,6 +110,9 @@ class TTLCache:
                              "ttl_seconds": entry.ttl}
 
     def get(self, policy, key, loader):
+        deadline = TOOL_DEADLINE.get()
+        if deadline is not None:
+            remaining(deadline)
         if not self.enabled:
             return loader(), {"hit": False, "age_seconds": 0, "ttl_seconds": 0}
         key = (policy, key)
@@ -115,13 +127,20 @@ class TTLCache:
             if leader:
                 flight = self._inflight[key] = Future()
         if not leader:
-            return self._result(flight.result(), hit=False)
+            if deadline is None:
+                return self._result(flight.result(), hit=False)
+            try:
+                return self._result(flight.result(timeout=remaining(deadline)), hit=False)
+            except TimeoutError:
+                raise DeadlineExceeded() from None
 
         try:
             value = loader()
             # Include a per-entry allowance for cache bookkeeping.
             size = retained_size(key, value, self.max_bytes) + 256
             entry = CacheEntry(value, self.clock(), self.ttls[policy], size)
+            if deadline is not None:
+                remaining(deadline)
         except BaseException as error:
             with self._lock:
                 flight.set_exception(error)

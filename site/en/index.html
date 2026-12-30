@@ -24,7 +24,7 @@
     <section class="wrap hero" aria-labelledby="title">
       <div>
         <h1 id="title"><span>Macau open data</span><br>in your AI assistant</h1>
-        <p>Find public parking, plan a bus trip, or check statistics against government datasets. Seven read-only MCP tools with no API key required.</p>
+        <p>Find public parking and nearby bus stops, check bus arrivals and diversions, or verify statistics against government datasets. Connect to the read-only MCP server without an API key.</p>
         <div class="hero-actions">
           <a class="primary" href="#connect">Connect to MCP</a>
           <a class="secondary" href="https://github.com/WindoC/macau-data-mcp">GitHub <span aria-hidden="true">↗</span></a>
@@ -85,15 +85,19 @@
     </section>
 
     <section class="wrap tools-section" id="tools" aria-labelledby="tools-heading">
-      <h2 id="tools-heading">Seven read-only tools</h2>
+      <h2 id="tools-heading">Read-only tools</h2>
       <dl class="tool-list">
         <div><dt><code>how_to</code></dt><dd>Get a tool overview, parameters, examples and limits.</dd></div>
         <div><dt><code>search_datasets</code></dt><dd>Search the official catalogue for dataset UUIDs, departments and formats.</dd></div>
         <div><dt><code>get_dataset_info</code></dt><dd>Check field definitions, resources and API parameters.</dd></div>
         <div><dt><code>read_dataset</code></dt><dd>Read and filter pages of raw records by dataset UUID.</dd></div>
         <div><dt><code>find_parking</code></dt><dd>Find public car parks by straight-line distance, with vacancy counts by type and vehicle entrances.</dd></div>
+        <div><dt><code>find_bus_stops</code></dt><dd>Find nearby bus stop poles and their routes from GPS coordinates.</dd></div>
         <div><dt><code>find_bus_routes</code></dt><dd>Find direct routes and same-pole transfers by stop name or pole code.</dd></div>
         <div><dt><code>get_bus_route_stops</code></dt><dd>List ordered stops, pole codes and coordinates for a route and direction.</dd></div>
+        <div><dt><code>get_bus_live_positions</code></dt><dd>Check the reported stops, license plates and vehicle sizes for a route and direction.</dd></div>
+        <div><dt><code>get_bus_arrivals</code></dt><dd>Find approaching buses and see how many stops away they are from an exact pole.</dd></div>
+        <div><dt><code>get_bus_diversions</code></dt><dd>Check route diversion periods, suspended stops and alternatives.</dd></div>
       </dl>
     </section>
   </main>
@@ -107,7 +111,7 @@
       <nav aria-label="Project links">
         <a href="https://github.com/WindoC/macau-data-mcp">GitHub</a>
         <a href="https://pypi.org/project/macau-data-mcp/">PyPI</a>
-        <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp">Official MCP Registry</a>
+        <a href="https://registry.modelcontextprotocol.io/?q=macau-data-mcp">Official MCP Registry</a>
         <a href="https://github.com/WindoC/macau-data-mcp/blob/master/README.md">Full documentation</a>
       </nav>
     </div>

@@ -71,6 +71,7 @@ MCP `read_dataset` 共用以上取得流程，將原始內容轉為具分頁上�
 - 「公共巴士站總數」的 XLSX 以空白列開頭。跳過空白列後，欄名為 `year`、`item`、`subitem`、`amount`、`month`。MCP 以 `where: {"year":2026,"month":3}` 取得 `amount: 450`。[公共巴士站總數](https://data.gov.mo/Detail?id=08767a5c-3550-481d-b0d7-e72c55098f63)
 - 「巴士路線資料」的 ZIP 中有 `BUS_ROUTE_SEQ.xls`、`BUS_POLE.dbf` 及其他資料表。檔名唯一時可直接用作 `archive_member`，重名時使用完整路徑。站點屬性依同名 `.cpg` 解碼，這份官方樣本使用 UTF-8。
 - 經專案 MCP 搜尋後讀取兩張表。1 號線有 212 筆站點及路段資料，依 `ROUTE_ID` 和 `DIRECTION` 分組，保留有 `POLE_ID` 的列並按數字 `SEQ` 排序。與站點表核對 `POLE_ID` 及 `SID` 後，關閘往媽閣有 16 站，媽閣往關閘有 13 站。目錄最後更新為 2026-12-15。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+- 2026-12-29 核對 `ExportShapeFile20261211`。WebServices 版 `BUS_STOP.dbf` 及 `BUS_POLE.shp` 均覆蓋全部 612 個有站序的站牌，DSCC 版 `BUS_STOP.dbf` 有 459 筆。三份投影檔的澳門方格網參數一致。以 `find_bus_stops` 查 `22.200277, 113.538819` 附近 300 米得到七個站牌，最近為白鴿巢總站 `M124_1`（124.83 米直線距離）。將此站牌傳給 `find_bus_routes`，獲得 17 號線直達 `M121_1`，並命中同一份擷取於 04:02:25 UTC 的索引。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
 
 ## Phase 3 快取驗證
 

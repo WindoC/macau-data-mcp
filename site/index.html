@@ -24,7 +24,7 @@
     <section class="wrap hero" aria-labelledby="title">
       <div>
         <h1 id="title">在你的 AI 助手<br>查<span>澳門開放數據</span></h1>
-        <p>搵附近的公共停車場、規劃巴士路線，或從政府資料集核對原始統計。七個唯讀 MCP 工具，連線無需 API 金鑰。</p>
+        <p>搵附近的公共停車場和巴士站、查巴士到站和改道，或從政府資料集核對原始統計。唯讀 MCP 連線無需 API 金鑰。</p>
         <div class="hero-actions">
           <a class="primary" href="#connect">連接 MCP</a>
           <a class="secondary" href="https://github.com/WindoC/macau-data-mcp">GitHub <span aria-hidden="true">↗</span></a>
@@ -85,15 +85,19 @@
     </section>
 
     <section class="wrap tools-section" id="tools" aria-labelledby="tools-heading">
-      <h2 id="tools-heading">七個唯讀工具</h2>
+      <h2 id="tools-heading">唯讀工具</h2>
       <dl class="tool-list">
         <div><dt><code>how_to</code></dt><dd>查看工具總覽、參數、範例和限制。</dd></div>
         <div><dt><code>search_datasets</code></dt><dd>搜尋官方目錄，找出資料集 UUID、部門和資源格式。</dd></div>
         <div><dt><code>get_dataset_info</code></dt><dd>核對欄位定義、資源及 API 參數。</dd></div>
         <div><dt><code>read_dataset</code></dt><dd>按 UUID 分頁讀取原始記錄，並按欄位篩選。</dd></div>
         <div><dt><code>find_parking</code></dt><dd>按直線距離列出附近公共停車場、各類空位及車輛入口。</dd></div>
+        <div><dt><code>find_bus_stops</code></dt><dd>按 GPS 座標找附近巴士站牌及經停路線。</dd></div>
         <div><dt><code>find_bus_routes</code></dt><dd>用站名或站牌查直達路線和同站牌轉車方案。</dd></div>
         <div><dt><code>get_bus_route_stops</code></dt><dd>按路線和方向列出完整站序、站牌編號及座標。</dd></div>
+        <div><dt><code>get_bus_live_positions</code></dt><dd>按路線和方向查巴士回報的站點、車牌和車型。</dd></div>
+        <div><dt><code>get_bus_arrivals</code></dt><dd>按完整站牌碼查即將到來的巴士及尚餘站數。</dd></div>
+        <div><dt><code>get_bus_diversions</code></dt><dd>按路線查工程及改道時段、暫停站和替代站。</dd></div>
       </dl>
     </section>
   </main>
@@ -107,7 +111,7 @@
       <nav aria-label="項目連結">
         <a href="https://github.com/WindoC/macau-data-mcp">GitHub</a>
         <a href="https://pypi.org/project/macau-data-mcp/">PyPI</a>
-        <a href="https://registry.modelcontextprotocol.io/v0.1/servers?search=io.github.WindoC%2Fmacau-data-mcp">Official MCP Registry</a>
+        <a href="https://registry.modelcontextprotocol.io/?q=macau-data-mcp">Official MCP Registry</a>
         <a href="https://github.com/WindoC/macau-data-mcp/blob/master/README_CN.md">完整文件</a>
       </nav>
     </div>
