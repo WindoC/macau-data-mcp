@@ -269,8 +269,10 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
         "find_bus_routes": {
             "purpose": "Find direct and same-pole transfer bus journeys.",
             "parameters": {
-                "from_stop": "Origin stop name, full pole code, or list of 1–20 full pole codes.",
-                "to_stop": "Destination stop name, full pole code, or list of 1–20 full pole codes.",
+                "from_stop": "Origin stop name, full pole code, or list of 1–20 full pole codes; "
+                             "known colloquial aliases are resolved.",
+                "to_stop": "Destination stop name, full pole code, or list of 1–20 full pole codes; "
+                           "known colloquial aliases are resolved.",
                 "access_radius_m": "Straight-line radius around each origin pole from 0 to 600 metres, default 0.",
                 "egress_radius_m": "Straight-line radius around each destination pole from 0 to 600 metres, default 0.",
                 "max_transfers": "Default 2. Use 0 for direct-only.",
@@ -279,11 +281,16 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
             },
             "example": {"from_stop": "M67_1", "to_stop": "T320_1", "access_radius_m": 250},
             "workflow_example": bus_from_gps,
-            "returns": "Matched poles and ranked journeys with each leg's passenger label, boarding and alighting "
-                       "poles, stop counts, access and egress distances, official ZIP version and cache age.",
+            "returns": "Matched poles, from_candidates and to_candidates (official stop names and pole codes "
+                       "when a name does not match), ranked journeys with each leg's passenger label, "
+                       "boarding and alighting poles, stop counts, access and egress distances, official "
+                       "ZIP version and cache age.",
             "guidance": [
-                "Check from_matches and to_matches before interpreting an empty journey list. "
-                "Resolve an unmatched place to a stop before drawing route conclusions.",
+                "Check from_matches and to_matches before interpreting an empty journey list. When a string "
+                "name does not match, from_candidates and to_candidates list similar official names and "
+                "pole codes without selecting one automatically.",
+                "Passenger alias 媽閣總站 resolves to the official name 媽閣交通樞紐. Resolve any other "
+                "unmatched place to a listed stop before drawing route conclusions.",
                 "Either endpoint can use a string or a list independently. Lists accept exact pole codes, "
                 "deduplicate matches and report any unknown codes as a parameter error.",
                 "Use the tool's computed journeys. Show several returned options when available and use "
@@ -375,7 +382,8 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
             "parking": "Use find_parking for 官也街, 氹仔客運碼頭 or known coordinates. "
                        "For raw feeds search 停車場 and 車位, follow next_offset, and join CP_ID to ID.",
             "bus": "Use the workflow_example in how_to(tool='find_bus_routes') to discover poles near both GPS pins "
-                   "and route between the two lists of codes. "
+                   "and route between the two lists of codes. Names also accept known aliases such as "
+                   "媽閣總站 → 媽閣交通樞紐; unmatched names return official candidates instead of selecting one. "
                    "Use get_bus_route_stops for the ordered stops of a route and direction.",
             "population": "Search 總人口, 本地人口 and 外地僱員. Check the census for 常住人口.",
             "economic": "Search 月工作收入中位數, 本地生產總值 and 人均本地生產總值. "
@@ -847,9 +855,11 @@ async def find_bus_routes(
 
     Each endpoint accepts a stop name, a pole code, or a list of 1–20 full pole codes such
     as the code values returned by find_bus_stops. A single string can match a stop-name
-    prefix. Lists require exact pole codes. Report a transfer only when the buses use
-    the same POLE_ID. Access and egress radii expand the matches by straight-line
-    distance from each matched pole. Use 0 to restrict routing to those poles.
+    prefix and known colloquial aliases; 媽閣總站 maps to 媽閣交通樞紐. When a string name
+    does not match, from_candidates and to_candidates return similar official names and pole
+    codes without selecting one. Lists require exact pole codes. Report a transfer only when
+    the buses use the same POLE_ID. Access and egress radii expand the matches by straight-line
+    distance from each matched pole; use 0 to restrict routing to those poles.
     Rank by transfers, then total straight-line access and egress distance, then stops travelled.
     Use each leg's display_label for passengers. Keep A/B/C in the direction metadata only.
     A null passenger_direction means the route data does not resolve an unambiguous destination
@@ -858,12 +868,21 @@ async def find_bus_routes(
     network, source = await call(bus_snapshot)
     origins = await call(network.match_route_endpoints, from_stop, "from_stop")
     destinations = await call(network.match_route_endpoints, to_stop, "to_stop")
+    from_candidates = (
+        await call(network.suggest_stops, from_stop)
+        if isinstance(from_stop, str) and not origins else []
+    )
+    to_candidates = (
+        await call(network.suggest_stops, to_stop)
+        if isinstance(to_stop, str) and not destinations else []
+    )
     access = network.nearby_poles(origins, access_radius_m)
     egress = network.nearby_poles(destinations, egress_radius_m)
     journeys = await call(network.journeys, origins, destinations, max_transfers, exclude_routes or (), limit,
                           access=access, egress=egress)
     return {"from_matches": [network.poles[pole] for pole in origins],
             "to_matches": [network.poles[pole] for pole in destinations],
+            "from_candidates": from_candidates, "to_candidates": to_candidates,
             "max_transfers": max_transfers, "transfer_policy": "same_pole_only",
             "access_radius_m": access_radius_m, "egress_radius_m": egress_radius_m,
             "journeys": journeys, "source": source}
