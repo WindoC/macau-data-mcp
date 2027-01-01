@@ -80,11 +80,73 @@ class RetryTest(unittest.TestCase):
             policy = RetryPolicy.from_environment()
         self.assertEqual(policy, RetryPolicy())
         self.assertEqual(policy.socket_timeout, 30)
+        self.assertEqual((policy.low_speed_limit, policy.low_speed_time), (16384, 15))
         self.assertEqual((policy.operation_timeout, policy.tool_timeout), (90, 120))
         self.assertEqual((policy.retries, policy.backoff, policy.max_backoff), (3, 3, 60))
         with patch.dict(os.environ, {"HTTP_OPERATION_TIMEOUT": "35", "MCP_TOOL_TIMEOUT": "50"}, clear=True):
             policy = RetryPolicy.from_environment()
         self.assertEqual((policy.operation_timeout, policy.tool_timeout), (35, 50))
+
+    def test_low_speed_settings(self):
+        with patch.dict(os.environ, {"HTTP_LOW_SPEED_LIMIT": "0", "HTTP_LOW_SPEED_TIME": "2.5"}, clear=True):
+            policy = RetryPolicy.from_environment()
+            self.assertEqual((policy.low_speed_limit, policy.low_speed_time), (0, 2.5))
+            for key, value in (("HTTP_LOW_SPEED_LIMIT", "-1"), ("HTTP_LOW_SPEED_TIME", "0")):
+                with patch.dict(os.environ, {key: value}), self.assertRaisesRegex(ValueError, key):
+                    RetryPolicy.from_environment()
+
+    def stream(self, parts):
+        response = Response()
+        chunks = iter(parts)
+
+        def read(size):
+            delay, length = next(chunks, (0, 0))
+            self.now += delay
+            return b"x" * length
+
+        response.read1 = read
+        return response
+
+    def test_slow_download_restarts_without_partial_bytes(self):
+        slow = self.stream([(1, 3045)] * 30)
+        self.open.side_effect = [slow, Response(b"complete")]
+        validate = Mock(side_effect=lambda data: data)
+        with patch.object(upstream, "POLICY", RetryPolicy()), self.assertLogs(upstream.logger, "INFO") as logs:
+            data = fetch(URL, government_only=True, validate=validate)[0]
+        self.assertEqual(data, b"complete")
+        self.assertTrue(slow.closed)
+        validate.assert_called_once_with(data)
+        self.assertEqual(self.sleeps, [3])
+        first, second = [json.loads(row.message) for row in logs.records]
+        self.assertEqual((first["reason"], first["body_ms"], first["bytes_read"]), ("low_speed", 15000, 45675))
+        self.assertEqual((second["attempt"], second["elapsed_ms"]), (2, 18000))
+
+    def test_speed_window_ignores_headers_recovers_and_accepts_exact_limit(self):
+        def respond(*args, **kwargs):
+            self.now += 22
+            return self.stream([(1, 16384)] * 16 + [(1, 65536)] + [(1, 1024)] * 2 + [(1, 65536)])
+
+        self.open.side_effect = respond
+        with patch.object(upstream, "POLICY", RetryPolicy()):
+            fetch(URL, government_only=True)
+        self.assertEqual(self.sleeps, [])
+
+    def test_slow_tail_exhausts_shared_budget(self):
+        self.open.side_effect = [self.stream([(1, 65536)] * 5 + [(1, 1024)] * 18) for _ in range(4)]
+        with patch.object(upstream, "POLICY", RetryPolicy(operation_timeout=35)):
+            with self.assertRaisesRegex(UpstreamError, "deadline"):
+                fetch(URL, government_only=True)
+        self.assertEqual(self.sleeps, [3])
+        self.assertEqual(self.open.call_count, 2)
+
+    def test_speed_retry_limit_and_opt_out(self):
+        self.open.side_effect = [self.stream([(1, 1024)] * 16) for _ in range(5)]
+        with patch.object(upstream, "POLICY", RetryPolicy()):
+            with self.assertRaisesRegex(UpstreamError, "low speed .*4 attempts"):
+                fetch(URL, government_only=True)
+        self.assertEqual(self.sleeps, [3, 6, 9])
+        with patch.object(upstream, "POLICY", RetryPolicy(low_speed_limit=0)):
+            self.assertEqual(len(fetch(URL, government_only=True)[0]), 16384)
 
     def test_socket_timeout_override_and_deadline(self):
         self.open.side_effect = [Response() for _ in range(4)]
@@ -230,6 +292,31 @@ class RetryTest(unittest.TestCase):
 
 
 class SingleFlightRetryTest(unittest.TestCase):
+    def test_blocked_body_is_abandoned_before_socket_timeout(self):
+        unblock, closed = Event(), Event()
+
+        class Blocked(Response):
+            def read1(self, size):
+                unblock.wait(3)
+                return b"late"
+
+            def close(self):
+                super().close()
+                closed.set()
+
+        validator = Mock(side_effect=lambda data: data)
+        opener = Mock(side_effect=[Blocked(), Response(b"fresh")])
+        with (patch("fetch_dataset.build_opener", return_value=SimpleNamespace(open=opener)),
+              patch.object(upstream, "POLICY", RetryPolicy(low_speed_time=0.1, backoff=0))):
+            try:
+                data = fetch(URL, government_only=True, validate=validator)[0]
+                self.assertEqual(data, b"fresh")
+                self.assertFalse(closed.is_set())
+            finally:
+                unblock.set()
+            self.assertTrue(closed.wait(2))
+            validator.assert_called_once_with(b"fresh")
+
     def test_waiters_share_retry_and_shorter_deadline_leaves_leader_running(self):
         sleeping, resume, follower_waiting = Event(), Event(), Event()
 

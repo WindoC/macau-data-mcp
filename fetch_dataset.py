@@ -115,13 +115,17 @@ def read_response(open_request, request, timeout, deadline, timing):
             while len(data) <= MAX_BYTES:
                 remaining(deadline)
                 chunk = response.read1(min(64 * 1024, MAX_BYTES + 1 - len(data)))
+                if timing.monitor:
+                    timing.monitor.check(timing, total=len(data) + len(chunk), complete=not chunk)
                 if not chunk:
                     if getattr(response, "length", None):
                         raise IncompleteRead(b"")
-                    timing.received = upstream.monotonic()
+                    if not timing.monitor:
+                        timing.received = upstream.monotonic()
                     return bytes(data), content_type, response.geturl(), status
                 data.extend(chunk)
-                timing.bytes_read = len(data)
+                if not timing.monitor:
+                    timing.bytes_read = len(data)
             raise AttemptError("download_limit_exceeded", status=status, content_type=content_type)
     except HTTPError as error:
         with error:

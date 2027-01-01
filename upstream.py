@@ -3,13 +3,14 @@
 import json
 import logging
 import os
+from collections import deque
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from math import isfinite
-from threading import BoundedSemaphore
+from threading import BoundedSemaphore, Lock
 from time import monotonic, sleep
 
 
@@ -46,6 +47,8 @@ class RetryPolicy:
     operation_timeout: float = 90.0
     tool_timeout: float = 120.0
     socket_timeout: float = 30.0
+    low_speed_limit: int = 16 * 1024
+    low_speed_time: float = 15.0
 
     @classmethod
     def from_environment(cls):
@@ -56,6 +59,8 @@ class RetryPolicy:
             operation_timeout=setting("HTTP_OPERATION_TIMEOUT", cls.operation_timeout, 0.1, 300),
             tool_timeout=setting("MCP_TOOL_TIMEOUT", cls.tool_timeout, 0.1, 300),
             socket_timeout=setting("HTTP_SOCKET_TIMEOUT", cls.socket_timeout, 0.1, 300),
+            low_speed_limit=setting("HTTP_LOW_SPEED_LIMIT", cls.low_speed_limit, 0, 2**31 - 1),
+            low_speed_time=setting("HTTP_LOW_SPEED_TIME", cls.low_speed_time, 0.1, 300),
         )
 
 
@@ -102,7 +107,7 @@ def remaining(deadline):
     return seconds
 
 
-def run_http(attempt, deadline, gate):
+def run_http(attempt, deadline, gate, timing):
     slots = (HTTP_SLOTS,) if gate is None else (gate, HTTP_SLOTS)
     acquired = []
 
@@ -115,15 +120,23 @@ def run_http(attempt, deadline, gate):
             if not slot.acquire(timeout=remaining(deadline)):
                 raise DeadlineExceeded()
             acquired.append(slot)
-        future = HTTP_WORKERS.submit(attempt)
+        future = HTTP_WORKERS.submit(attempt, timing)
     except BaseException:
         release()
         raise
     future.add_done_callback(lambda _: release())
-    done, _ = wait((future,), timeout=remaining(deadline))
-    if not done:
-        raise DeadlineExceeded()
-    return future.result()
+    # A read may block for longer than the speed window. Stop waiting for
+    # that attempt without releasing its slot until the worker actually exits.
+    while True:
+        timeout = remaining(deadline)
+        if timing.monitor:
+            timeout = min(timeout, timing.monitor.interval)
+        done, _ = wait((future,), timeout=timeout)
+        if done:
+            return future.result()
+        remaining(deadline)
+        if timing.monitor:
+            timing.monitor.check(timing)
 
 
 def retry_after_seconds(header):
@@ -141,6 +154,41 @@ def retry_after_seconds(header):
         return 0
 
 
+class DownloadMonitor:
+    """Bounded sliding window shared by the response reader and its waiter."""
+
+    def __init__(self, policy):
+        self.window = policy.low_speed_time
+        self.limit = policy.low_speed_limit
+        self.interval = min(0.5, self.window / 20)
+        self.samples = deque()
+        self.lock = Lock()
+        self.rejected = False
+
+    def check(self, timing, *, total=None, complete=False):
+        with self.lock:
+            if self.rejected:
+                raise AttemptError("low_speed", retryable=True)
+            if timing.headers is None or timing.received is not None:
+                return
+            now = monotonic()
+            if total is not None:
+                timing.bytes_read = total
+            if not self.samples:
+                self.samples.append((timing.headers, 0))
+            cutoff = now - self.window
+            while len(self.samples) > 1 and self.samples[1][0] <= cutoff:
+                self.samples.popleft()
+            start, previous = self.samples[0]
+            if start <= cutoff and timing.bytes_read - previous < self.limit * self.window:
+                self.rejected = True
+                raise AttemptError("low_speed", retryable=True)
+            if now - self.samples[-1][0] >= self.interval:
+                self.samples.append((now, timing.bytes_read))
+            if complete:
+                timing.received = now
+
+
 @dataclass
 class AttemptTiming:
     started: float
@@ -148,6 +196,7 @@ class AttemptTiming:
     headers: float | None = None
     received: float | None = None
     bytes_read: int = 0
+    monitor: DownloadMonitor | None = field(default=None, repr=False)
 
     def fields(self, now):
         # A deadline can expire while the HTTP worker is still blocked.
@@ -188,7 +237,7 @@ def request_with_retry(host, path, request, *, retryable, validate=None, gate=No
     if tool_deadline is not None:
         deadline = min(deadline, tool_deadline)
 
-    def fetch_and_validate():
+    def fetch_and_validate(timing):
         data, content_type, url, status = request(deadline, timing)
         if validate is not None:
             try:
@@ -204,8 +253,10 @@ def request_with_retry(host, path, request, *, retryable, validate=None, gate=No
     max_attempts = POLICY.retries + 1 if retryable else 1
     for attempt in range(1, max_attempts + 1):
         timing = AttemptTiming(monotonic())
+        if retryable and POLICY.low_speed_limit:
+            timing.monitor = DownloadMonitor(POLICY)
         try:
-            data, content_type, url, status = run_http(fetch_and_validate, deadline, gate)
+            data, content_type, url, status = run_http(fetch_and_validate, deadline, gate, timing)
             remaining(deadline)
         except DeadlineExceeded:
             report(host, path, attempt, started, "failed", timing, reason="deadline")
