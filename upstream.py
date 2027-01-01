@@ -9,7 +9,6 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
 from math import isfinite
-from random import uniform
 from threading import BoundedSemaphore
 from time import monotonic, sleep
 
@@ -41,9 +40,9 @@ def setting(name, default, minimum, maximum):
 
 @dataclass(frozen=True)
 class RetryPolicy:
-    retries: int = 2
-    backoff: float = 0.5
-    max_backoff: float = 5.0
+    retries: int = 3
+    backoff: float = 3.0
+    max_backoff: float = 60.0
     operation_timeout: float = 90.0
     tool_timeout: float = 120.0
     socket_timeout: float = 30.0
@@ -51,9 +50,9 @@ class RetryPolicy:
     @classmethod
     def from_environment(cls):
         return cls(
-            retries=setting("HTTP_MAX_RETRIES", 2, 0, 10),
-            backoff=setting("HTTP_RETRY_BACKOFF", 0.5, 0, 60),
-            max_backoff=setting("HTTP_RETRY_MAX_BACKOFF", 5.0, 0, 60),
+            retries=setting("HTTP_MAX_RETRIES", cls.retries, 0, 10),
+            backoff=setting("HTTP_RETRY_BACKOFF", cls.backoff, 0, 60),
+            max_backoff=setting("HTTP_RETRY_MAX_BACKOFF", cls.max_backoff, 0, 60),
             operation_timeout=setting("HTTP_OPERATION_TIMEOUT", cls.operation_timeout, 0.1, 300),
             tool_timeout=setting("MCP_TOOL_TIMEOUT", cls.tool_timeout, 0.1, 300),
             socket_timeout=setting("HTTP_SOCKET_TIMEOUT", cls.socket_timeout, 0.1, 300),
@@ -182,7 +181,7 @@ def report(host, path, attempt, started, outcome, timing, *, status=None, conten
     }))
 
 
-def request_with_retry(host, path, request, *, retryable, validate=None, gate=None):
+def request_with_retry(host, path, request, *, retryable, validate=None, gate=None, refresh_auth=None):
     started = monotonic()
     deadline = started + POLICY.operation_timeout
     tool_deadline = TOOL_DEADLINE.get()
@@ -219,13 +218,24 @@ def request_with_retry(host, path, request, *, retryable, validate=None, gate=No
             report(host, path, attempt, started, "success", timing, status=status, content_type=content_type)
             return data, content_type, url, status
 
+        denied = reason == "http_status" and status in {401, 403}
+        if denied:
+            transient = refresh_auth is not None or (status == 403 and host.endswith(".gov.mo"))
         if transient and attempt < max_attempts:
-            ceiling = min(POLICY.max_backoff, POLICY.backoff * 2 ** (attempt - 1))
-            delay = max(retry_after_seconds(retry_after), uniform(ceiling / 2, ceiling))
+            delay = max(retry_after_seconds(retry_after), min(POLICY.max_backoff, POLICY.backoff * attempt))
             if delay < deadline - monotonic():
                 report(host, path, attempt, started, "retry", timing, delay=delay, status=status, content_type=content_type,
                        reason=reason, root=root)
                 sleep(delay)
+                if denied and refresh_auth is not None:
+                    # Run outside HTTP workers so the catalogue request can
+                    # acquire a slot. Charge it to the original operation.
+                    remaining(deadline)
+                    token = TOOL_DEADLINE.set(deadline)
+                    try:
+                        refresh_auth(status)
+                    finally:
+                        TOOL_DEADLINE.reset(token)
                 continue
             message += " (retry would exceed deadline)"
         report(host, path, attempt, started, "failed", timing, status=status, content_type=content_type,

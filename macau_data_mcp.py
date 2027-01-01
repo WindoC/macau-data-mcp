@@ -380,6 +380,9 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
                              f"{upstream.POLICY.tool_timeout:g}-second tool budget. "
                              f"Default socket timeout: {upstream.POLICY.socket_timeout:g} seconds "
                              "(8 seconds for live bus and diversion feeds). "
+                             f"Up to {upstream.POLICY.retries} retries with a linear "
+                             f"{upstream.POLICY.backoff:g}-second step capped at "
+                             f"{upstream.POLICY.max_backoff:g} seconds, subject to Retry-After and deadlines. "
                              "A persistent upstream error means data could not be retrieved or validated. "
                              "Check each live bus direction for partial results.",
         "steps": [
@@ -507,32 +510,40 @@ def dataset_info_snapshot(dataset_id, api_resource):
 
 def download_records(dataset_id, kind, resource, params, *, validate=None):
     snapshot, cache = catalogue_snapshot(dataset_id)
+
+    def reject_auth(status, refresh):
+        CACHE.discard("dataset_info", ("detail", dataset_id), snapshot)
+        upstream.logger.warning(json.dumps({
+            "event": "catalogue_auth_rejected", "call_id": upstream.CALL_ID.get(),
+            "dataset_uuid": dataset_id, "http_status": status,
+            "catalogue_hit": cache["hit"], "age_seconds": cache["age_seconds"],
+            "refresh": refresh,
+        }))
+
+    def refresh_detail(status):
+        nonlocal snapshot, cache
+        reject_auth(status, True)
+        snapshot, cache = catalogue_snapshot(dataset_id)
+        return snapshot[0]
+
     for attempt in range(2):
-        detail = snapshot[0]
         try:
             kind, title, (data, content_type, url, _) = resolve(
-                dataset_id, kind, resource - 1, params, government_only=True, detail=detail, validate=validate,
+                dataset_id, kind, resource - 1, params, government_only=True, detail=snapshot[0],
+                validate=validate, refresh_detail=refresh_detail,
             )
             break
         except (ResourceUnavailable, UpstreamError) as error:
-            if isinstance(error, UpstreamError) and error.http_status not in {401, 403, 404, 410}:
+            if isinstance(error, UpstreamError) and error.http_status in {401, 403}:
+                reject_auth(error.http_status, False)
                 raise
-            refresh = not attempt and cache["hit"]
-            denied = isinstance(error, UpstreamError) and error.http_status in {401, 403}
-            # Even a newly fetched catalogue is already in the cache when
-            # resolve() runs. Never retain a rejected authorization snapshot.
-            if refresh or denied:
-                CACHE.discard("dataset_info", ("detail", dataset_id), snapshot)
-            if denied:
-                upstream.logger.warning(json.dumps({
-                    "event": "catalogue_auth_rejected", "call_id": upstream.CALL_ID.get(),
-                    "dataset_uuid": dataset_id, "http_status": error.http_status,
-                    "catalogue_hit": cache["hit"], "age_seconds": cache["age_seconds"],
-                    "refresh": refresh,
-                }))
-            if not refresh:
+            if isinstance(error, UpstreamError) and error.http_status not in {404, 410}:
                 raise
+            if attempt or not cache["hit"]:
+                raise
+            CACHE.discard("dataset_info", ("detail", dataset_id), snapshot)
             snapshot, cache = catalogue_snapshot(dataset_id)
+    detail = snapshot[0]
     retrieved_at = retrieval_time()
     suffix = PurePosixPath(urlsplit(url).path).suffix.lstrip(".")
     if kind == "file":

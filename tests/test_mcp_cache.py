@@ -203,19 +203,24 @@ class CatalogueTest(unittest.TestCase):
                     with self.assertLogs(server.upstream.logger, "WARNING") as logs:
                         with self.assertRaises(UpstreamError):
                             self.download()
-                    self.assertEqual(self.resolve.call_count, 2 if warm else 1)
+                    self.assertEqual(self.resolve.call_count, 1)  # No second retry loop around resolve.
                     events = [json.loads(row.message) for row in logs.records]
-                    self.assertEqual([e["refresh"] for e in events], [True, False] if warm else [False])
+                    self.assertEqual([e["refresh"] for e in events], [False])
                     self.assertFalse(server.catalogue_snapshot(DATASET_ID)[1]["hit"])
 
     def test_rejected_code_replaced_once_without_logging_either_value(self):
         old, new = "old-fixture", "new-fixture"
         self.detail.side_effect = [dict(self.detail.return_value, appCode=code) for code in (old, new)]
-        self.resolve.side_effect = [UpstreamError("denied", http_status=403), self.result]
+        def refreshed(*args, **kwargs):
+            self.assertEqual(kwargs["detail"]["appCode"], old)
+            self.assertEqual(kwargs["refresh_detail"](403)["appCode"], new)
+            return self.result
+
+        self.resolve.side_effect = refreshed
         with self.assertLogs(server.upstream.logger, "INFO") as logs:
             server.catalogue_snapshot(DATASET_ID)
             self.download()
-        self.assertEqual([c.kwargs["detail"]["appCode"] for c in self.resolve.call_args_list], [old, new])
+        self.assertEqual(self.detail.call_count, 2)
         self.assertTrue(server.catalogue_snapshot(DATASET_ID)[1]["hit"])
         for value in (old, new):
             self.assertNotIn(value, str(logs.output))

@@ -59,7 +59,7 @@ def diagnostic_path(path):
 
 
 def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_only=False,
-          timeout=None, validate=None, gate=None):
+          timeout=None, validate=None, gate=None, refresh_code=None):
     target = urlsplit(url)
     if target.scheme != "https" or not target.hostname or target.username is not None:
         raise ValueError("Expected an HTTPS resource URL without embedded credentials")
@@ -78,12 +78,16 @@ def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_
     elif body is not None:
         headers["Content-Type"] = "application/json; charset=utf-8"
         body = json.dumps(body, ensure_ascii=False).encode("utf-8")
-    if app_code:
+    if app_code or refresh_code is not None:
         if not target.hostname.endswith(".apigateway.data.gov.mo") or target.port not in (None, 443):
             raise ValueError("APPCODE requires a Macau government API gateway URL")
 
     open_request = build_opener(GovernmentRedirects()).open if government_only else urlopen
     method = method.upper()
+
+    def refresh_auth(status):
+        nonlocal app_code
+        app_code = refresh_code(status)
 
     def attempt(deadline, timing):
         request = Request(url, data=body, headers=headers, method=method)
@@ -94,7 +98,7 @@ def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_
     return request_with_retry(
         target.hostname, diagnostic_path(target.path), attempt,
         retryable=method in {"GET", "HEAD"} or (method == "POST" and url in READ_ONLY_POSTS),
-        validate=validate, gate=gate,
+        validate=validate, gate=gate, refresh_auth=refresh_auth if refresh_code is not None else None,
     )
 
 
@@ -177,7 +181,8 @@ class ResourceUnavailable(ValueError):
     """A cached catalogue selection may no longer be current."""
 
 
-def resolve(dataset_id, kind, index, params, *, government_only=False, detail=None, validate=None):
+def resolve(dataset_id, kind, index, params, *, government_only=False, detail=None, validate=None,
+            refresh_detail=None):
     if detail is None:
         detail = dataset_detail(dataset_id)
     if str(detail["info"].get("openType")) == "1":
@@ -211,8 +216,20 @@ def resolve(dataset_id, kind, index, params, *, government_only=False, detail=No
             url = urlunsplit(parts._replace(query=urlencode(query + list(params.items()), doseq=True)))
         elif method != "POST":
             raise ValueError(f"Unsupported API method: {method}")
+
+        def refresh_code(status):
+            nonlocal detail
+            detail = refresh_detail(status) if refresh_detail else dataset_detail(dataset_id)
+            candidates = detail.get("apis") or []
+            if (str(detail["info"].get("openType")) == "1" or index >= len(candidates)
+                    or candidates[index]["apiId"] != resource["apiId"]):
+                raise UpstreamError("API selection changed during authorization refresh")
+            return detail.get("appCode")
+
+        gateway = (urlsplit(url).hostname or "").endswith(".apigateway.data.gov.mo")
         result = fetch(url, method=method, body=params if method == "POST" else None,
-                       app_code=detail.get("appCode"), government_only=government_only, validate=validate)
+                       app_code=detail.get("appCode"), government_only=government_only, validate=validate,
+                       refresh_code=refresh_code if gateway else None)
     return kind, detail["title"].split("☯", 1)[0], result
 
 
