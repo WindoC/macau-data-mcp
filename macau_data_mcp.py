@@ -73,7 +73,7 @@ class ToolDeadlineMiddleware(Middleware):
             TOOL_DEADLINE.reset(token)
 
 
-mcp = FastMCP("Macau Data MCP", version="0.1.6", instructions=INSTRUCTIONS,
+mcp = FastMCP("Macau Data MCP", version="0.1.7", instructions=INSTRUCTIONS,
               website_url="https://data.gov.mo/", middleware=[ToolDeadlineMiddleware()])
 READ_ONLY = {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True,
              "openWorldHint": True}
@@ -261,6 +261,8 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
                 "with no walking route or arrival time.",
                 "Check poles_without_coordinates when interpreting an empty list. "
                 "The lookup uses the same cached snapshot as the routing tools.",
+                "Check source.archive_members for the coordinate source. WebServices BUS_STOP.dbf is preferred when "
+                "present. BUS_POLE.shp supplies missing coordinates and is the primary source in newer archives.",
             ],
             "workflow_example": bus_from_gps,
             "verification_source": DSAT_BUS_PAGE,

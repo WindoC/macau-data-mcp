@@ -53,7 +53,7 @@ STDIO 和 Streamable HTTP 使用同一套程序內記憶體快取。各程序按
 
 `find_bus_routes` 與 `get_bus_route_stops` 共用 `bus_routes.py` 從同一份交通事務局 ZIP 建立的索引。程式按路線及方向排序站序，用 `POLE_ID` 對站牌和澳門方格網座標。行程搜尋可加入起點及終點附近站牌，轉乘只接駁同一站牌。方案按轉車次數、兩端直線距離合計和乘車站數排序。乘客用方向文字由路線名稱及站序判定，方向代碼另存資料欄。[巴士路線測試題目](bus-route-test-questions.md)
 
-`find_bus_stops` 使用同一個快取索引。以 WebServices 版 `BUS_STOP.dbf` 為主要座標來源，按 `POLE_ID` 用同一 ZIP 的 `BUS_POLE.shp` 補足缺漏。核對投影檔的橢球、投影參數及單位後，使用 EPSG:8433 和基準轉換 EPSG:8438 將站牌座標轉為 WGS84，以橢球面距離排序及篩選。路線清單取自站序，包含只在末站出現的路線。 [Macao Grid 定義](https://epsg.io/8433) · [WGS84 基準轉換](https://epsg.io/8438)
+`find_bus_stops` 使用同一個快取索引。WebServices 版 `BUS_STOP.dbf` 存在時優先使用，按 `POLE_ID` 用同一 ZIP 的 `BUS_POLE.shp` 補足缺漏。只有 `BUS_POLE.shp` 的新版 ZIP 以該幾何為主座標來源，要求完整覆蓋站序引用的站牌。核對投影檔的橢球、投影參數及單位後，保留澳門方格網座標供上落車半徑搜尋，並使用 EPSG:8433 和基準轉換 EPSG:8438 轉為 WGS84，以橢球面距離排序及篩選。`archive_members.stop_coordinates` 和 `stop_projection` 記錄主座標來源及投影檔。路線清單取自站序，包含只在末站出現的路線。 [Macao Grid 定義](https://epsg.io/8433) · [WGS84 基準轉換](https://epsg.io/8438)
 
 `get_bus_live_positions` 以交通事務局 `GET /macauweb/routestation/bus` 讀取車輛與站序的關聯。`get_bus_arrivals` 以完整站牌碼取得 ZIP 的經停路線，並共用按路線及 API 方向 `0`／`1` 快取的上游快照。兩個工具保留原始 `staCode` 與重複站序。比對時，`M127/1` 和 `M127_1` 用同一格式。若 `M127` 未附後綴，須有唯一吻合的路線站序才配對該筆站牌。同長度站序若中間只有一筆基本站碼不同，保留其餘吻合位置的配對。實測 101 路即時資料的 `L17` 與 ZIP 的 `TEMP_17_1` 可留作未配對，其餘相同位置仍可核對。兩邊明示不同後綴時亦保留未匹配狀態。快照附擷取時間，來源觀測時間為空。按站工具以相同快照內的序號差計算 `stops_away`，0 代表關聯目標站。末站另有標記，供判讀上車限制。 [交通事務局即時路線 API 樣本](https://bis.dsat.gov.mo/macauweb/routestation/bus?routeName=101&dir=0)
 

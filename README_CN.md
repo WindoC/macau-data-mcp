@@ -137,7 +137,7 @@ Excel 以第一個非空白列作表頭，`sheet` 可選取工作表。ZIP 回�
 
 ## 巴士搜尋 POC
 
-巴士工具共用從同一份官方 ZIP 建立並快取的站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名、站牌，以及 WebServices 版 `BUS_STOP.dbf` 的澳門方格網 X/Y（米）。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
+巴士工具共用從同一份官方 ZIP 建立並快取的站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名和站牌。澳門方格網 X/Y 座標優先使用 WebServices 版 `BUS_STOP.dbf`，缺漏由 `BUS_POLE.shp` 補足。新版 ZIP 沒有該表時，座標全部取自 `BUS_POLE.shp`。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)
 
 `find_bus_stops` 必須提供 WGS84 經緯度，預設列出直線 500 米內最近的 10 個站牌。可設定 `radius_m` 為 1 至 10,000 米（含邊界），`limit` 為 1 至 20。結果含官方站名、站點別名、完整站牌 `code`、`pole_id`、經緯度、直線距離及靜態路線。同名站牌各自列出。`poles_without_coordinates` 為缺少可用座標的站牌數量。距離只反映站牌遠近，步行路線和到站時間須另查。
 
