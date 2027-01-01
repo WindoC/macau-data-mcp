@@ -192,6 +192,34 @@ class CatalogueTest(unittest.TestCase):
                 self.assertEqual(server.dataset_info_snapshot(DATASET_ID, 1)["cache"]["ttl_seconds"], 0)
         self.assertEqual(self.detail.call_count, 4)
 
+    def test_denied_fresh_or_refreshed_detail_is_not_reused(self):
+        for status in (401, 403):
+            for warm in (False, True):
+                with self.subTest(status=status, warm=warm), patch.object(server, "CACHE", TTLCache()):
+                    self.resolve.reset_mock()
+                    if warm:
+                        server.catalogue_snapshot(DATASET_ID)
+                    self.resolve.side_effect = UpstreamError("denied", http_status=status)
+                    with self.assertLogs(server.upstream.logger, "WARNING") as logs:
+                        with self.assertRaises(UpstreamError):
+                            self.download()
+                    self.assertEqual(self.resolve.call_count, 2 if warm else 1)
+                    events = [json.loads(row.message) for row in logs.records]
+                    self.assertEqual([e["refresh"] for e in events], [True, False] if warm else [False])
+                    self.assertFalse(server.catalogue_snapshot(DATASET_ID)[1]["hit"])
+
+    def test_rejected_code_replaced_once_without_logging_either_value(self):
+        old, new = "old-fixture", "new-fixture"
+        self.detail.side_effect = [dict(self.detail.return_value, appCode=code) for code in (old, new)]
+        self.resolve.side_effect = [UpstreamError("denied", http_status=403), self.result]
+        with self.assertLogs(server.upstream.logger, "INFO") as logs:
+            server.catalogue_snapshot(DATASET_ID)
+            self.download()
+        self.assertEqual([c.kwargs["detail"]["appCode"] for c in self.resolve.call_args_list], [old, new])
+        self.assertTrue(server.catalogue_snapshot(DATASET_ID)[1]["hit"])
+        for value in (old, new):
+            self.assertNotIn(value, str(logs.output))
+
     def test_failed_detail_and_transient_errors_do_not_multiply_retries(self):
         self.detail.side_effect = [UpstreamError("offline"), self.detail.return_value]
         with self.assertRaises(UpstreamError):

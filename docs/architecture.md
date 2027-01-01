@@ -32,6 +32,7 @@ FastMCP 提供本機 stdio 和 Streamable HTTP。遠端客戶端可透過 FastMC
 同一次 MCP 調用的日誌共用隨機 `call_id`。可按此值篩選以下事件：
 
 * `catalogue_lookup` 顯示目錄詳情的快取命中和總耗時，包括等待其他查詢完成載入的時間。
+* 上游回傳 HTTP 401 或 403 時，`catalogue_auth_rejected` 記錄該次目錄命中、年齡及是否會刷新。被拒的那份目錄會移除，即使是冷讀或刷新後的第二次拒絕。只有先前命中目錄時才重新解析一次。這些狀態碼本身不能證明授權已過期。MCP 工具錯誤可經 HTTP 200 傳回，請檢查工具結果的 `isError` 及伺服器執行日誌。
 * `upstream_http` 每次嘗試記錄 `queue_ms`（等候工作執行）、`headers_ms`（開啟連線至取得回應標頭，包括 DNS、TLS 和重新導向）、`body_ms`（讀取內容）、`bytes_read`（已讀位元組）和 `validation_ms`（讀完至該次嘗試結束，包括上游驗證）。未開始的階段為 null。逾時時只計至截止時間。
 * `attempt_ms` 是單次嘗試耗時，`retry_delay_ms` 是下次重試前計劃等待的時間。`elapsed_ms` 是該 HTTP 操作至今的累計毫秒數，包含之前的嘗試和等待。同一路徑的重試不可把累計值相加。
 * `dataset_read` 記錄成功的原始讀取。`snapshot_ms` 包括快取等候、必要的目錄查詢、下載和快照驗證，`page_ms` 是產生本頁的時間。分析 ZIP 冷讀時，在同一調用中分別查看 `/datadir/detail/…` 和 `/datadir/downloadSingleFile` 的最後一筆 `elapsed_ms`。

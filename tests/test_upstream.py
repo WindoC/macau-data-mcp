@@ -15,7 +15,9 @@ from unittest.mock import Mock, patch
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlsplit
 
+import httpx2
 from fastmcp import Client
+from fastmcp.client.transports import StreamableHttpTransport
 
 import macau_data_mcp as server
 import upstream
@@ -292,6 +294,44 @@ class MCPUpstreamTest(unittest.IsolatedAsyncioTestCase):
                 raise http_error(503)
             return Response(b'{"header":' if first else LIVE_3, "text/html")
         return Response(json.dumps({"code": 0, "data": data}).encode())
+
+    async def test_parking_403_is_a_tool_error_over_http_200(self):
+        statuses = []
+
+        async def capture(response):
+            statuses.append(response.status_code)
+
+        app = server.mcp.http_app(path="/mcp", stateless_http=True, json_response=True)
+
+        def http_client(**kwargs):
+            client = httpx2.AsyncClient(transport=httpx2.ASGITransport(app=app), **kwargs)
+            client.event_hooks["response"].append(capture)
+            return client
+
+        def forbidden(request, timeout):
+            if urlsplit(request.full_url).path == "/car_park_maintance":
+                raise http_error(403)
+            return self.respond(request, timeout)
+
+        self.open.side_effect = forbidden
+        transport = StreamableHttpTransport("http://localhost/mcp", httpx_client_factory=http_client)
+        async with app.router.lifespan_context(app), Client(transport) as client:
+            await client.list_tools()
+            statuses.clear()
+            args = {"place": "官也街", "space_type": "light_car"}
+            with self.assertLogs(upstream.logger, "INFO") as logs:
+                result = await client.call_tool("find_parking", args, raise_on_error=False)
+            self.assertEqual(statuses, [200])
+            self.assertTrue(result.is_error)
+            self.assertIn("HTTP 403", result.content[0].text)
+            events = [json.loads(row.message) for row in logs.records]
+            rejected, = [e for e in events if e["event"] == "catalogue_auth_rejected"]
+            self.assertFalse(rejected["catalogue_hit"])
+            self.assertEqual(rejected["http_status"], 403)
+            self.open.side_effect = self.respond
+            recovered = (await client.call_tool("find_parking", args)).data
+            self.assertEqual(recovered["parking"][0]["available_spaces"], 2)
+            self.assertEqual(self.counts[(f"/datadir/detail/{server.PARKING_AVAILABILITY}", "")], 2)
 
     async def test_parking_recovery_and_persistent_parse_error_are_cached_correctly(self):
         arguments = {"place": "官也街", "space_type": "light_car", "limit": 3}

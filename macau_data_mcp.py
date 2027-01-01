@@ -517,9 +517,21 @@ def download_records(dataset_id, kind, resource, params, *, validate=None):
         except (ResourceUnavailable, UpstreamError) as error:
             if isinstance(error, UpstreamError) and error.http_status not in {401, 403, 404, 410}:
                 raise
-            if attempt or not cache["hit"]:
+            refresh = not attempt and cache["hit"]
+            denied = isinstance(error, UpstreamError) and error.http_status in {401, 403}
+            # Even a newly fetched catalogue is already in the cache when
+            # resolve() runs. Never retain a rejected authorization snapshot.
+            if refresh or denied:
+                CACHE.discard("dataset_info", ("detail", dataset_id), snapshot)
+            if denied:
+                upstream.logger.warning(json.dumps({
+                    "event": "catalogue_auth_rejected", "call_id": upstream.CALL_ID.get(),
+                    "dataset_uuid": dataset_id, "http_status": error.http_status,
+                    "catalogue_hit": cache["hit"], "age_seconds": cache["age_seconds"],
+                    "refresh": refresh,
+                }))
+            if not refresh:
                 raise
-            CACHE.discard("dataset_info", ("detail", dataset_id), snapshot)
             snapshot, cache = catalogue_snapshot(dataset_id)
     retrieved_at = retrieval_time()
     suffix = PurePosixPath(urlsplit(url).path).suffix.lstrip(".")
