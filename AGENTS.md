@@ -1,37 +1,37 @@
 # Macau Data MCP
 
-## 專案工作方式
+## Project workflow
 
-- 使用內建編輯工具修改檔案。網絡查詢保持唯讀。以 `uv sync --locked` 安裝 Python 3.12 以上的專案依賴，變更依賴時一起更新 `uv.lock`。
-- `search_datasets.py` 和 `fetch_dataset.py` 是既有命令列入口。MCP server 在 `macau_data_mcp.py`，共用目錄請求和資源解析。`dataset_records.py` 解析原始回應及產生具上限的記錄頁，`bus_routes.py` 處理巴士站牌索引和路線計算。
-- 公開 MCP 由 FastMCP Gateway 提供。遠端客戶端使用 Streamable HTTP，無需驗證。 [公開 MCP 端點](https://macau-data-mcp.fastmcp.app/mcp)
-- 後續改動先開工作分支，在分支上修改及驗證，待正式發佈時再合併到 `master`。FastMCP Gateway 會在推送 `master` 時重建。純文檔改動可留在文件分支，隨下一次正式發佈一起合併。
-- 新增資料集時，優先使用官方 UUID、資源識別碼和欄位資料。Agent 負責理解地名、核對輸入和解釋結果。交通工具以程式計算已支援的資料合併、距離、站序、轉乘及排序。
-- 變更工具時驗證 MCP `initialize`、工具清單、實際調用及原命令列入口。涉及原始 API 時，至少檢查一個對應真實樣本，並記下異常或口徑限制。
-- 變更快取時以 STDIO 和 Streamable HTTP 驗證命中、原始擷取時間、不同上游參數隔離及載入失敗後重試。若調整預設 TTL 或快取欄位，一併更新架構文件與 `how_to`。[快取設定](docs/architecture.md#快取)
-- 重跑交通驗收可各自開啟新會話，先確認工具清單，再以 MCP 逐題執行並記錄來源、資料版本或快照時間。[停車場測試題目](docs/parking-test-questions.md) · [巴士路線測試題目](docs/bus-route-test-questions.md)
-- MCP 內的 `how_to()` 提供工具總覽，`how_to(tool="工具名稱")` 提供個別工具的參數、範例、回傳內容及限制。工具介面或資料口徑有變時，一併更新使用指引。
+- Edit files with the built-in editing tools. Keep network queries read-only. Use `uv sync --locked` to install the project dependencies with Python 3.12 or later. Update `uv.lock` along with dependency changes.
+- `search_datasets.py` and `fetch_dataset.py` are the existing CLI entry points. The MCP server lives in `macau_data_mcp.py` and shares catalogue requests and resource resolution with the CLI. `dataset_records.py` parses raw responses and produces bounded pages of records. `bus_routes.py` indexes bus stop poles and computes routes.
+- FastMCP Gateway hosts the public MCP server. Remote clients use Streamable HTTP without authentication. [Public MCP endpoint](https://macau-data-mcp.fastmcp.app/mcp)
+- Start work on a branch and verify changes there. Merge to `master` when ready to release. FastMCP Gateway rebuilds when `master` is pushed. Documentation-only changes can stay on a docs branch and merge with the next release.
+- When adding datasets, prefer official UUIDs, resource identifiers, and field definitions. The agent interprets place names, checks inputs, and explains results. Transport tools compute supported joins, distances, stop sequences, transfers, and rankings.
+- When changing a tool, verify MCP `initialize`, the tool list, actual tool calls, and the existing CLI entry points. For changes involving a raw API, check at least one relevant real response and document anomalies or limits in the data definitions.
+- For cache changes, verify hits, original retrieval times, isolation between different upstream parameters, and retries after load failures through STDIO and Streamable HTTP. Update the architecture documentation and `how_to` when default TTLs or cache fields change. [Cache configuration](docs/architecture.md#快取)
+- To rerun transport acceptance checks, use separate new sessions. Confirm the tool list, run each question through MCP, and record the source and the data version or snapshot time. [Parking test questions](docs/parking-test-questions.md) · [Bus routing test questions](docs/bus-route-test-questions.md)
+- `how_to()` lists the MCP tools. `how_to(tool="tool_name")` explains each tool's parameters, examples, outputs, and limits. Update the guide when interfaces or data definitions change.
 
-## 代碼更新及發佈
+## Code changes and releases
 
-1. 每次改動使用者可見的行為，檢查 `README.md`、`README_CN.md`、相關 `docs/`、`how_to` 和 `site/`，更新受影響的用法、預設值及限制。一般安裝範例使用不指定套件版本的 PyPI 指令，文件連到持續更新的頁面。指定版本的重現步驟和相容性說明可保留版本號。
-2. 準備發佈時，對齊 `pyproject.toml`、`uv.lock`、MCP 伺服器和 `server.json` 內的伺服器及 PyPI 套件版本。保留英文 README 的 `mcp-name` 標記。執行 `uv sync --locked`、測試及 `uv build --no-sources`，再於專案目錄外驗證 wheel 可安裝和啟動。
-3. 發佈 PR 合併後，在 `master` 執行 **Publish to PyPI** 並勾選 `publish`。確認 PyPI 上的新版本可以安裝、啟動及列出預期工具，再在 `master` 執行 **Publish to MCP Registry**，核對 STDIO 的套件版本和公開 Streamable HTTP 端點。[PyPI 工作流程](.github/workflows/publish-pypi.yml) · [MCP Registry 工作流程](.github/workflows/publish-mcp.yml)
-4. 確認 PyPI 和 MCP Registry 的版本後，在 GitHub 建立同版本的 **Release**。使用 `v<版本>` 標籤，指向已合併至 `master` 並用來發佈套件的提交。發佈說明列出使用者可見的改動、必要的升級或相容性資訊，以及對應的 PR 或 issue。發佈後核對 Release 頁面、標籤和提交。[GitHub Releases](https://github.com/WindoC/macau-data-mcp/releases)
+1. For every change in user-visible behavior, check `README.md`, `README_CN.md`, the relevant `docs/` pages, `how_to`, and `site/`. Update affected usage, defaults, and limits. Use unpinned PyPI install commands in general examples and link to pages that stay up to date. Keep version pins where required for reproducibility or compatibility guidance.
+2. When preparing a release, align the project version in `pyproject.toml` and `uv.lock`, the MCP server version, and both the server and package versions in `server.json`. Keep the `mcp-name` marker in the English README. Run `uv sync --locked`, the tests, and `uv build --no-sources`. Verify that the wheel installs and starts from outside the checkout.
+3. After the release PR merges, run **Publish to PyPI** on `master` with `publish` enabled. Verify that the new PyPI version installs, starts, and lists the expected tools. Then run **Publish to MCP Registry** on `master` and verify the STDIO package version and public Streamable HTTP endpoint. [PyPI workflow](.github/workflows/publish-pypi.yml) · [MCP Registry workflow](.github/workflows/publish-mcp.yml)
+4. Once both registry versions are verified, create a GitHub **Release** for the same version. Use tag `v<version>` and point it to the commit on `master` used for publishing. List user-visible changes, any required upgrade or compatibility information, and the related PR or issue. Verify the release page, tag, and commit after publishing. [GitHub Releases](https://github.com/WindoC/macau-data-mcp/releases)
 
-## 搜尋、取數及回答
+## Searching, retrieving data, and answering
 
-- 以簡短的官方名詞搜尋。整句或俗稱無結果時，試同義詞，例如 `外地工` → `外地僱員`、`泊車` → `停車場`、`空位` → `車位`。保留平台 UUID 及來源。
-- 先核對統計涵蓋範圍、部門、更新頻率、資源格式及必填參數。資源格式以實際回應為準。檔案、API 和網址可同屬一個資料集。
-- 回答問題時保留每個數字的參考期、單位和來源。平台的更新時間、原始記錄時間和實際擷取時間各有用途。只有季度中位數時，向官方年度刊物查全年中位數。加總 GDP 季度流量前確認年份完整、價格口徑和單位一致，並交代四捨五入差異。
-- 「常住人口」依居住時間定義，「本地人口」和「外地僱員」各有不同口徑。定義、區域或期間未對齊時分開列數字。平台無對應統計時可查官方刊物，並標明數值從何處取得。
-- 合併資料先確認識別碼和粒度。例如停車場 `CP_ID` 與車位 `ID`。保留空欄、零值和暫停發布的區別。即時資料要標明來源記錄時間及擷取時間。跨頁時核對 `retrieved_at`，快取過期、淘汰或切換程序後可能取得另一份快照。
-- MCP 保持唯讀。公開 API 的 `APPCODE` 只在記憶體按需取得，只傳送到對應的政府 API 閘道。避免將憑證、樣本 token、原始授權欄位或工作環境秘密寫入工具結果、日誌或文檔。公開使用資料時標明官方來源和取得日期。
+- Search for short official terms. Try synonyms if a full sentence or colloquial term has no results, such as `外地工` → `外地僱員`, `泊車` → `停車場`, and `空位` → `車位`. Keep the platform UUID and source.
+- Check statistical coverage, the publishing department, update frequency, resource format, and required parameters. Use the format of the actual response. A dataset can include files, APIs, and links.
+- Include the reference period, unit, and source for each figure. The catalogue update time, source record time, and retrieval time serve different purposes. If only quarterly medians are available, check the official annual publication for the annual median. Before adding quarterly GDP flows, confirm that the year is complete and that the price basis and units match. Account for rounding differences.
+- The official definition of `常住人口` uses duration of residence. `本地人口` and `外地僱員` have their own definitions. Report figures separately when their definitions, geographies, or periods differ. If the platform lacks the requested statistic, consult official publications and identify the source of each figure.
+- Confirm identifiers and granularity before joining data. Parking facilities use `CP_ID` and parking spaces use `ID`, for example. Keep blank fields, zero values, and suspended reporting distinct. Include the source record time and retrieval time for live data. Check `retrieved_at` across pages. Cache expiry, eviction, or a different process can produce a new snapshot.
+- Keep the MCP server read-only. Retrieve the public API `APPCODE` in memory on demand and send it only to the corresponding government API gateway. Keep credentials, sample tokens, raw authorization fields, and environment secrets out of tool results, logs, and documentation. Cite the official source and retrieval date when using data publicly.
 
-## 交通工具
+## Transport tools
 
-- 附近停車場用 `find_parking`。按停車場座標的直線距離列場，保留各類空位、零值、未報及暫停發布狀態。車輛入口取官方文字欄，車位時間取原始記錄。用 `read_dataset` 核對原始資料時，跟 `next_offset` 讀完所需頁數。
-- 用已核對的 WGS84 經緯度呼叫 `find_bus_stops` 查附近站牌。按直線距離列出站牌及經停路線，保留同名的不同站牌。規劃行程時，可把兩端回傳的完整站牌 `code` 清單傳給 `find_bus_routes` 的 `from_stop` 和 `to_stop`。使用實際上落車站牌的 `code` 回查定位點的直線距離，保留官方來源並核對各次呼叫的擷取時間。
-- 巴士直達及轉車用 `find_bus_routes`，完整路線站序用 `get_bus_route_stops`。站序以 `BUS_ROUTE_SEQ.xls` 的 `ROUTE_ID`、`DIRECTION` 及數字 `SEQ` 為準。只計有 `POLE_ID` 的站點，用同一 ZIP 的 `BUS_POLE.dbf` 對站名和站牌。站牌座標優先使用 WebServices 版 `BUS_STOP.dbf`，該表缺漏或不存在時使用 `BUS_POLE.shp`。
-- 可按用戶接受的範圍設定 `access_radius_m` 和 `egress_radius_m`，用澳門方格網查附近上落車站牌。距離是站牌之間的直線距離。轉車目前只接駁相同 `POLE_ID`。每程列出實際上落車站牌，有多個可行方案時列出多個。乘客方向使用 `display_label`，A／B／C 保留在資料欄。
-- 對外核對巴士路線、站牌及臨時改道時，只使用交通事務局巴士專頁及該頁連到的官方資料。清楚區分 ZIP 站序、即時班次和適用日期內的改道措施。[交通事務局巴士專頁](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
+- Use `find_parking` for nearby car parks. Rank them by straight-line distance to the car park coordinates. Keep vacancy counts by type and distinguish zero, unreported, and suspended availability. Use the official text field for the vehicle entrance and the source record for the vacancy timestamp. When cross-checking raw data through `read_dataset`, follow `next_offset` for the required pages.
+- Use `find_bus_stops` with verified WGS84 coordinates. Report stop poles and serving routes in straight-line distance order. Keep separate poles that share a name. When planning a trip, pass the full `code` lists for each end to `find_bus_routes` as `from_stop` and `to_stop`. Use the actual boarding and alighting pole codes to look up their straight-line distances from the map pins. Keep the official source and verify retrieval times across calls.
+- Use `find_bus_routes` for direct and transfer journeys and `get_bus_route_stops` for the complete route sequence. Use `ROUTE_ID`, `DIRECTION`, and numeric `SEQ` from `BUS_ROUTE_SEQ.xls`. Include only rows with a `POLE_ID`. Use `BUS_POLE.dbf` from the same ZIP for stop names and pole identifiers. Prefer coordinates from the WebServices `BUS_STOP.dbf` and use `BUS_POLE.shp` for missing coordinates or when that table is absent.
+- Set `access_radius_m` and `egress_radius_m` according to the user's preferred range. These searches use straight-line distances between poles in Macau Grid. Transfers connect at the same `POLE_ID`. List the actual boarding and alighting poles for each leg and provide multiple viable options when available. Use `display_label` for passenger-facing directions and keep A/B/C in the data fields.
+- For external checks on bus routes, poles, or temporary diversions, use only the DSAT bus page and the official sources it links to. Distinguish ZIP stop sequences, live services, and diversions within their effective dates. [DSAT bus page](https://www.dsat.gov.mo/dsat/subpage.aspx?a_id=1610598965)
