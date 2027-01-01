@@ -17,6 +17,7 @@ from uuid import UUID
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+import upstream
 from upstream import (RETRYABLE_STATUSES, AttemptError, PayloadError, UpstreamError,
                       remaining, request_with_retry)
 
@@ -58,7 +59,7 @@ def diagnostic_path(path):
 
 
 def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_only=False,
-          timeout=10, validate=None, gate=None):
+          timeout=None, validate=None, gate=None):
     target = urlsplit(url)
     if target.scheme != "https" or not target.hostname or target.username is not None:
         raise ValueError("Expected an HTTPS resource URL without embedded credentials")
@@ -84,11 +85,11 @@ def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_
     open_request = build_opener(GovernmentRedirects()).open if government_only else urlopen
     method = method.upper()
 
-    def attempt(deadline):
+    def attempt(deadline, timing):
         request = Request(url, data=body, headers=headers, method=method)
         if app_code:
             request.add_unredirected_header("Authorization", f"APPCODE {app_code}")
-        return read_response(open_request, request, timeout, deadline)
+        return read_response(open_request, request, timeout, deadline, timing)
 
     return request_with_retry(
         target.hostname, diagnostic_path(target.path), attempt,
@@ -97,11 +98,13 @@ def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_
     )
 
 
-def read_response(open_request, request, timeout, deadline):
+def read_response(open_request, request, timeout, deadline, timing):
     status = content_type = None
     try:
-        socket_timeout = min(timeout, remaining(deadline))
+        socket_timeout = min(upstream.POLICY.socket_timeout if timeout is None else timeout, remaining(deadline))
+        timing.opening = upstream.monotonic()
         with open_request(request, timeout=socket_timeout) as response:
+            timing.headers = upstream.monotonic()
             status = response.status
             content_type = response.headers.get_content_type()
             data = bytearray()
@@ -111,8 +114,10 @@ def read_response(open_request, request, timeout, deadline):
                 if not chunk:
                     if getattr(response, "length", None):
                         raise IncompleteRead(b"")
+                    timing.received = upstream.monotonic()
                     return bytes(data), content_type, response.geturl(), status
                 data.extend(chunk)
+                timing.bytes_read = len(data)
             raise AttemptError("download_limit_exceeded", status=status, content_type=content_type)
     except HTTPError as error:
         with error:
@@ -168,6 +173,10 @@ def dataset_detail(dataset_id):
     return detail
 
 
+class ResourceUnavailable(ValueError):
+    """A cached catalogue selection may no longer be current."""
+
+
 def resolve(dataset_id, kind, index, params, *, government_only=False, detail=None, validate=None):
     if detail is None:
         detail = dataset_detail(dataset_id)
@@ -182,7 +191,7 @@ def resolve(dataset_id, kind, index, params, *, government_only=False, detail=No
     else:
         resources = {"file": files, "api": apis}[kind]
     if index >= len(resources):
-        raise ValueError(f"{kind} resource {index + 1} unavailable ({len(resources)} found)")
+        raise ResourceUnavailable(f"{kind} resource {index + 1} unavailable ({len(resources)} found)")
     resource = resources[index]
 
     if kind == "file":
@@ -193,7 +202,7 @@ def resolve(dataset_id, kind, index, params, *, government_only=False, detail=No
     else:
         api = portal_data(f"/api/{resource['apiId']}")
         if api.get("apiStatus") != "RELEASED" or not api.get("apiPath"):
-            raise ValueError("API resource has no released invocation URL")
+            raise ResourceUnavailable("API resource has no released invocation URL")
         method = api["httpMethod"].upper()
         url = api["apiPath"]
         if method == "GET":

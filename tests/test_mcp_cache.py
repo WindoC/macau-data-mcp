@@ -107,9 +107,22 @@ def sample_upstream():
             ]}
         return validate(json.dumps({"header": "000", "data": data}).encode()), "text/html", url, 200
 
+    detail_attempts = 0
+
+    def load_detail(dataset_id):
+        nonlocal detail_attempts
+        # Make duplicate detail requests observable on both MCP transports.
+        if dataset_id == DATASET_ID:
+            detail_attempts += 1
+            if detail_attempts == 1:
+                raise UpstreamError("temporary catalogue failure")
+            if detail_attempts > 2:
+                raise AssertionError("catalogue should already be cached")
+        return detail
+
     with (
         patch.object(server, "CACHE", TTLCache(clock=lambda: now[0])),
-        patch.object(server, "dataset_detail", return_value=detail),
+        patch.object(server, "dataset_detail", side_effect=load_detail),
         patch.object(server, "portal_data", side_effect=lambda path: {"httpMethod": "POST"}
                      if path == "/api/12" else []),
         patch.object(server, "resolve", side_effect=resolve) as requests,
@@ -124,6 +137,71 @@ def sample_upstream():
 def serve_stdio():
     with sample_upstream():
         server.main()
+
+
+class CatalogueTest(unittest.TestCase):
+    def setUp(self):
+        self.now = 0
+        self.enterContext(patch.object(server, "CACHE", TTLCache(clock=lambda: self.now)))
+        self.detail = self.enterContext(patch.object(server, "dataset_detail"))
+        self.detail.return_value = {"title": "First", "info": {"openType": 0},
+                                    "file": [{"fileId": 1, "suffix": "zip"}]}
+        self.enterContext(patch.object(server, "portal_data", return_value=[]))
+        self.resolve = self.enterContext(patch.object(server, "resolve"))
+        self.result = ("file", "Bus", (b"", "application/zip", SOURCE, 200))
+        self.resolve.return_value = self.result
+
+    def download(self):
+        return server.download_records(DATASET_ID, "file", 1, {})
+
+    def test_download_first_shared_ttl_and_generation(self):
+        with patch.object(server, "retrieval_time", return_value=RETRIEVED_AT):
+            self.download()
+        self.now = 3500
+        info = server.dataset_info_snapshot(DATASET_ID, 1)
+        self.assertEqual(info["retrieved_at"], RETRIEVED_AT)
+        self.assertEqual(info["cache"]["age_seconds"], 3500)
+        self.assertFalse(info["cache"]["hit"])
+        self.assertTrue(server.dataset_info_snapshot(DATASET_ID, 1)["cache"]["hit"])
+        self.assertFalse(server.dataset_info_snapshot(DATASET_ID, 2)["cache"]["hit"])
+        self.detail.assert_called_once_with(DATASET_ID)
+        self.now = 3600
+        self.detail.return_value = dict(self.detail.return_value, title="Updated")
+        self.assertEqual(server.dataset_info_snapshot(DATASET_ID, 1)["title"], "Updated")
+        server.catalogue_snapshot(server.PARKING_DETAILS)
+        self.assertEqual(self.detail.call_count, 3)
+
+    def test_rejected_cached_resource_refreshes_once(self):
+        server.dataset_info_snapshot(DATASET_ID, 1)
+        self.detail.return_value = dict(self.detail.return_value, file=[{"fileId": 2}], title="New")
+        self.resolve.side_effect = [UpstreamError("missing", http_status=404), self.result]
+        self.download()
+        self.assertEqual([c.kwargs["detail"]["file"][0]["fileId"] for c in self.resolve.call_args_list], [1, 2])
+        self.assertEqual(server.dataset_info_snapshot(DATASET_ID, 1)["title"], "New")
+        self.assertEqual(self.detail.call_count, 2)
+
+    def test_still_missing_after_refresh_and_cache_disabled(self):
+        server.catalogue_snapshot(DATASET_ID)
+        self.resolve.side_effect = server.ResourceUnavailable("missing")
+        with self.assertRaises(server.ResourceUnavailable):
+            self.download()
+        self.assertEqual(self.detail.call_count, 2)
+        self.assertEqual(self.resolve.call_count, 2)
+        with patch.object(server, "CACHE", TTLCache(enabled=False)):
+            for _ in range(2):
+                self.assertEqual(server.dataset_info_snapshot(DATASET_ID, 1)["cache"]["ttl_seconds"], 0)
+        self.assertEqual(self.detail.call_count, 4)
+
+    def test_failed_detail_and_transient_errors_do_not_multiply_retries(self):
+        self.detail.side_effect = [UpstreamError("offline"), self.detail.return_value]
+        with self.assertRaises(UpstreamError):
+            self.download()
+        self.download()
+        self.resolve.side_effect = UpstreamError("offline", http_status=503)
+        with self.assertRaises(UpstreamError):
+            self.download()
+        self.assertEqual(self.detail.call_count, 2)
+        self.assertEqual(self.resolve.call_count, 2)
 
 
 class BusArchiveCacheTest(unittest.TestCase):
@@ -212,6 +290,8 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
 
         guide = await call("how_to", {"tool": "read_dataset"})
         self.assertNotIn("retrieved_at", guide)
+        failed = await client.call_tool("get_dataset_info", {"dataset_uuid": DATASET_ID}, raise_on_error=False)
+        self.assertTrue(failed.is_error)
         for tool, args, ttl in (
             ("search_datasets", {"keyword": "停車場"}, 600),
             ("get_dataset_info", {"dataset_uuid": DATASET_ID}, 3600),

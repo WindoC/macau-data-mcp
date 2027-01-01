@@ -15,6 +15,7 @@ from time import monotonic, sleep
 
 
 TOOL_DEADLINE = ContextVar("tool_deadline", default=None)
+CALL_ID = ContextVar("call_id", default=None)
 RETRYABLE_STATUSES = {408, 429, 500, 502, 503, 504}
 
 logger = logging.getLogger("macau_data.upstream")
@@ -45,6 +46,7 @@ class RetryPolicy:
     max_backoff: float = 5.0
     operation_timeout: float = 90.0
     tool_timeout: float = 120.0
+    socket_timeout: float = 30.0
 
     @classmethod
     def from_environment(cls):
@@ -54,6 +56,7 @@ class RetryPolicy:
             max_backoff=setting("HTTP_RETRY_MAX_BACKOFF", 5.0, 0, 60),
             operation_timeout=setting("HTTP_OPERATION_TIMEOUT", cls.operation_timeout, 0.1, 300),
             tool_timeout=setting("MCP_TOOL_TIMEOUT", cls.tool_timeout, 0.1, 300),
+            socket_timeout=setting("HTTP_SOCKET_TIMEOUT", cls.socket_timeout, 0.1, 300),
         )
 
 
@@ -62,6 +65,10 @@ POLICY = RetryPolicy.from_environment()
 
 class UpstreamError(ValueError):
     """A safe message describing a failed upstream operation."""
+
+    def __init__(self, message, *, http_status=None):
+        super().__init__(message)
+        self.http_status = http_status
 
 
 class DeadlineExceeded(UpstreamError):
@@ -135,18 +142,43 @@ def retry_after_seconds(header):
         return 0
 
 
-def report(host, path, attempt, started, outcome, *, status=None, content_type=None,
-           reason=None, root=None):
+@dataclass
+class AttemptTiming:
+    started: float
+    opening: float | None = None
+    headers: float | None = None
+    received: float | None = None
+    bytes_read: int = 0
+
+    def fields(self, now):
+        # A deadline can expire while the HTTP worker is still blocked.
+        opening, headers, received = self.opening, self.headers, self.received
+
+        def duration(start, end):
+            if start is None:
+                return None
+            stop = now if end is None else min(now, end)
+            return round(1000 * max(0, stop - start))
+
+        return dict(attempt_ms=duration(self.started, now), queue_ms=duration(self.started, opening),
+                    headers_ms=duration(opening, headers), body_ms=duration(headers, received),
+                    validation_ms=duration(received, now), bytes_read=self.bytes_read)
+
+
+def report(host, path, attempt, started, outcome, timing, *, status=None, content_type=None,
+           reason=None, root=None, delay=0):
     # A media type is diagnostic metadata. Ignore parameters and unknown values.
     if content_type and content_type not in {
         "application/json", "application/xml", "text/xml", "text/html", "text/plain",
         "application/zip", "application/octet-stream", "text/csv",
     }:
         content_type = "other"
+    now = monotonic()
     logger.log(logging.INFO if outcome == "success" else logging.WARNING, json.dumps({
+        "call_id": CALL_ID.get(), **timing.fields(now), "retry_delay_ms": round(delay * 1000),
         "event": "upstream_http", "host": host, "path": path, "http_status": status,
         "content_type": content_type, "xml_root": root, "attempt": attempt,
-        "elapsed_ms": round((monotonic() - started) * 1000), "reason": reason, "outcome": outcome,
+        "elapsed_ms": round((now - started) * 1000), "reason": reason, "outcome": outcome,
     }))
 
 
@@ -158,7 +190,7 @@ def request_with_retry(host, path, request, *, retryable, validate=None, gate=No
         deadline = min(deadline, tool_deadline)
 
     def fetch_and_validate():
-        data, content_type, url, status = request(deadline)
+        data, content_type, url, status = request(deadline, timing)
         if validate is not None:
             try:
                 data = validate(data)
@@ -172,30 +204,32 @@ def request_with_retry(host, path, request, *, retryable, validate=None, gate=No
 
     max_attempts = POLICY.retries + 1 if retryable else 1
     for attempt in range(1, max_attempts + 1):
+        timing = AttemptTiming(monotonic())
         try:
             data, content_type, url, status = run_http(fetch_and_validate, deadline, gate)
             remaining(deadline)
         except DeadlineExceeded:
-            report(host, path, attempt, started, "failed", reason="deadline")
+            report(host, path, attempt, started, "failed", timing, reason="deadline")
             raise
         except AttemptError as error:
             reason, status, content_type, root = error.reason, error.status, error.content_type, error.root
             transient, retry_after = error.retryable, error.retry_after
             message = error.message or (f"HTTP {status}" if reason == "http_status" else reason.replace("_", " "))
         else:
-            report(host, path, attempt, started, "success", status=status, content_type=content_type)
+            report(host, path, attempt, started, "success", timing, status=status, content_type=content_type)
             return data, content_type, url, status
 
         if transient and attempt < max_attempts:
             ceiling = min(POLICY.max_backoff, POLICY.backoff * 2 ** (attempt - 1))
             delay = max(retry_after_seconds(retry_after), uniform(ceiling / 2, ceiling))
             if delay < deadline - monotonic():
-                report(host, path, attempt, started, "retry", status=status, content_type=content_type,
+                report(host, path, attempt, started, "retry", timing, delay=delay, status=status, content_type=content_type,
                        reason=reason, root=root)
                 sleep(delay)
                 continue
             message += " (retry would exceed deadline)"
-        report(host, path, attempt, started, "failed", status=status, content_type=content_type,
+        report(host, path, attempt, started, "failed", timing, status=status, content_type=content_type,
                reason=reason, root=root)
         raise UpstreamError(f"Upstream error from {host}{path}: {message} "
-                            f"({attempt} attempt{'s' if attempt != 1 else ''})") from None
+                            f"({attempt} attempt{'s' if attempt != 1 else ''})",
+                            http_status=status if reason == "http_status" else None) from None

@@ -77,11 +77,62 @@ class RetryTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             policy = RetryPolicy.from_environment()
         self.assertEqual(policy, RetryPolicy())
+        self.assertEqual(policy.socket_timeout, 30)
         self.assertEqual((policy.operation_timeout, policy.tool_timeout), (90, 120))
         self.assertEqual((policy.retries, policy.backoff, policy.max_backoff), (2, 0.5, 5))
         with patch.dict(os.environ, {"HTTP_OPERATION_TIMEOUT": "35", "MCP_TOOL_TIMEOUT": "50"}, clear=True):
             policy = RetryPolicy.from_environment()
         self.assertEqual((policy.operation_timeout, policy.tool_timeout), (35, 50))
+
+    def test_socket_timeout_override_and_deadline(self):
+        self.open.side_effect = [Response() for _ in range(4)]
+        fetch(URL, government_only=True)
+        self.assertEqual(self.open.call_args.kwargs["timeout"], 5)
+        with patch.dict(os.environ, {"HTTP_SOCKET_TIMEOUT": "17.5"}, clear=True):
+            with patch.object(upstream, "POLICY", RetryPolicy.from_environment()):
+                fetch(URL, government_only=True)
+                self.assertEqual(self.open.call_args.kwargs["timeout"], 17.5)
+                fetch(URL, government_only=True, timeout=8)
+                self.assertEqual(self.open.call_args.kwargs["timeout"], 8)
+                token = upstream.TOOL_DEADLINE.set(self.now + 2)
+                try:
+                    fetch(URL, government_only=True)
+                    self.assertEqual(self.open.call_args.kwargs["timeout"], 2)
+                finally:
+                    upstream.TOOL_DEADLINE.reset(token)
+            for invalid in ("0", "nan", "301"):
+                os.environ["HTTP_SOCKET_TIMEOUT"] = invalid
+                with self.assertRaisesRegex(ValueError, "HTTP_SOCKET_TIMEOUT"):
+                    RetryPolicy.from_environment()
+
+    def test_attempt_timings_split_headers_body_validation_and_retry(self):
+        def open_response(*args, **kwargs):
+            self.now += 0.25
+            if self.open.call_count == 1:
+                raise TimeoutError()
+            response = Response()
+            def read(size):
+                self.now += 0.125
+                return response.read(size)
+            response.read1 = read
+            return response
+
+        def validate(data):
+            self.now += 0.125
+            return data
+
+        self.open.side_effect = open_response
+        with self.assertLogs(upstream.logger, "INFO") as logs:
+            fetch(URL, government_only=True, validate=validate)
+        retry, success = [json.loads(row.message) for row in logs.records]
+        self.assertEqual(retry["retry_delay_ms"], 500)
+        self.assertIsNone(retry["body_ms"])
+        self.assertEqual(success["headers_ms"], 250)
+        self.assertEqual(success["body_ms"], 250)
+        self.assertEqual(success["bytes_read"], 2)
+        self.assertEqual(success["validation_ms"], 125)
+        self.assertEqual(success["attempt_ms"], 625)
+        self.assertEqual(success["elapsed_ms"], 1375)
 
     def test_retry_past_old_budget_and_cap_at_remaining_tool_time(self):
         self.open.side_effect = [http_error(429, "57"), Response()]
@@ -247,6 +298,10 @@ class MCPUpstreamTest(unittest.IsolatedAsyncioTestCase):
         async with Client(server.mcp) as client:
             with self.assertLogs(upstream.logger, "INFO") as logs:
                 result = (await client.call_tool("find_parking", arguments)).data
+            events = [json.loads(row.message) for row in logs.records]
+            self.assertTrue(events[0]["call_id"])
+            self.assertEqual({event["call_id"] for event in events}, {events[0]["call_id"]})
+            self.assertEqual(sum(e["event"] == "catalogue_lookup" for e in events), 2)
             self.assertEqual(result["parking"][0]["available_spaces"], 2)
             retries = [json.loads(row.message) for row in logs.records if '"outcome": "retry"' in row.message]
             self.assertEqual({row["reason"] for row in retries}, {"invalid_xml", "unexpected_xml_root"})
