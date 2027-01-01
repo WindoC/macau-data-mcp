@@ -100,6 +100,7 @@ PARKING_SPACE_FIELDS = {
 PARKING_DETAILS = "ac55c2f1-780a-4dc8-875f-851b2203b706"
 PARKING_AVAILABILITY = "ea50a770-cc35-47cc-a3ba-7f60092d4bc4"
 BUS_ROUTES = "e7b2e84d-3333-42f0-b676-64ce95306f0d"
+BUS_ARCHIVE_RESOURCE = (BUS_ROUTES, "file", 1, "{}")
 MACAU_TIME = timezone(timedelta(hours=8))
 PARKING_DESTINATIONS = (
     (("官也街", "氹仔官也街", "Rua do Cunha"), 22.15355575257243, 113.55702516862192,
@@ -221,7 +222,9 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
             "returns": "Records or ZIP members, pagination, source, catalogue update, retrieval time and cache age.",
             "guidance": ["The byte limit can shorten a page. Follow next_offset until it is null as needed.",
                          "Pages and local filters share a cached snapshot for the same resource selector and API "
-                         "parameters. Compare retrieval times across pages and preserve live record timestamps."],
+                         "parameters. Compare retrieval times across pages and preserve live record timestamps.",
+                         "For the bus route dataset, select kind=file and resource=1 without params to share the "
+                         "raw ZIP cache with static bus index builds in the same server process."],
         },
         "find_parking": {
             "purpose": "List nearby public car parks by straight-line distance and report their spaces.",
@@ -484,9 +487,11 @@ def download_records(dataset_id, kind, resource, params):
     return data, content_type, suffix, source
 
 
-def load_records(dataset_id, kind, resource, params, where, sheet, offset, limit, archive_member=None):
+def resource_snapshot(key):
+    dataset_id, kind, resource, encoded_params = key
+
     def fetch_resource():
-        data, content_type, suffix, source = download_records(dataset_id, kind, resource, params)
+        data, content_type, suffix, source = download_records(dataset_id, kind, resource, json.loads(encoded_params))
         if CACHE.enabled:
             # Validate the resource independently of the requested page, worksheet or archive member.
             try:
@@ -495,9 +500,12 @@ def load_records(dataset_id, kind, resource, params, where, sheet, offset, limit
                 raise UpstreamError("Upstream error: dataset resource could not be validated") from None
         return data, content_type, suffix, source
 
-    params = params or {}
-    key = (dataset_id, kind, resource, json.dumps(params, sort_keys=True))
-    (data, content_type, suffix, source), cache = CACHE.get("dataset_resource", key, fetch_resource)
+    return CACHE.get("dataset_resource", key, fetch_resource)
+
+
+def load_records(dataset_id, kind, resource, params, where, sheet, offset, limit, archive_member=None):
+    key = (dataset_id, kind, resource, json.dumps(params or {}, sort_keys=True))
+    (data, content_type, suffix, source), cache = resource_snapshot(key)
     payload = read_records(data, content_type, offset=offset, limit=limit, where=where,
                            sheet=sheet, suffix=suffix, archive_member=archive_member)
     return {**source, **payload, "cache": cache}
@@ -676,13 +684,16 @@ async def find_parking(
 
 
 def load_bus_network():
-    detail = dataset_detail(BUS_ROUTES)
-    _, _, (data, _, url, _) = resolve(BUS_ROUTES, "file", 0, {}, government_only=True, detail=detail)
-    retrieved_at = retrieval_time()
-    network, members = bus_tables(data)
-    return network, {"dataset_uuid": BUS_ROUTES, "source": dataset_source(BUS_ROUTES),
-                     "resource_source": safe_source(url), "retrieved_at": retrieved_at,
-                     "catalogue_updated_at": detail["info"].get("updateTime"), "archive_members": members,
+    snapshot, _ = resource_snapshot(BUS_ARCHIVE_RESOURCE)
+    data, _, _, source = snapshot
+    try:
+        network, members = bus_tables(data)
+    except Exception:
+        CACHE.discard("dataset_resource", BUS_ARCHIVE_RESOURCE, snapshot)
+        raise
+    return network, {"dataset_uuid": BUS_ROUTES, "source": source["source"],
+                     "resource_source": source["resource_source"], "retrieved_at": source["retrieved_at"],
+                     "catalogue_updated_at": source["catalogue_updated_at"], "archive_members": members,
                      "stop_coordinate_system": "Macau Grid", "stop_coordinate_unit": "m"}
 
 

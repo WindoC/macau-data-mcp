@@ -109,6 +109,14 @@ class TTLCache:
         return entry.value, {"hit": hit, "age_seconds": int(self.clock() - entry.loaded_at),
                              "ttl_seconds": entry.ttl}
 
+    def discard(self, policy, key, value):
+        """Discard a rejected snapshot if it has not been replaced."""
+        key = (policy, key)
+        with self._lock:
+            entry = self._entries.get(key)
+            if entry is not None and entry.value is value:
+                self._evict(key)
+
     def get(self, policy, key, loader):
         deadline = TOOL_DEADLINE.get()
         if deadline is not None:

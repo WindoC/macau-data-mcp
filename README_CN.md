@@ -135,6 +135,8 @@ Excel 以第一個非空白列作表頭，`sheet` 可選取工作表。ZIP 回�
 
 目錄搜尋、原始資源和車位空位預設快取 10 分鐘，資料集詳情 1 小時，巴士索引 6 小時，停車場基本資料 24 小時。快取命中時保留原始擷取時間 `retrieved_at`。回答車位空位問題時，以記錄的 `updated_at` 為澳門時間的觀察時間。[快取欄位及環境設定](docs/architecture.md#快取)
 
+讀取巴士路線資料集時，`read_dataset` 指定 `kind="file"`、`resource=1` 並省略 `params`，可與同一伺服器程序中建立靜態巴士索引的流程共用原始 ZIP 快取。
+
 ## 巴士搜尋 POC
 
 巴士工具共用從同一份官方 ZIP 建立並快取的站序和站牌索引。站序來自 `BUS_ROUTE_SEQ.xls`，按 `ROUTE_ID`、`DIRECTION` 分組及數字 `SEQ` 排序，只計有 `POLE_ID` 的列。按 `POLE_ID` 對應 `BUS_POLE.dbf` 的站名和站牌。澳門方格網 X/Y 座標優先使用 WebServices 版 `BUS_STOP.dbf`，缺漏由 `BUS_POLE.shp` 補足。新版 ZIP 沒有該表時，座標全部取自 `BUS_POLE.shp`。[巴士路線資料](https://data.gov.mo/Detail?id=e7b2e84d-3333-42f0-b676-64ce95306f0d)

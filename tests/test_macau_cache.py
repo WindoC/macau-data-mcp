@@ -36,6 +36,17 @@ class TTLCacheTest(unittest.TestCase):
         self.assertEqual(big.call_count, 2)
         self.assertTrue(cache.get("search", "a", small)[1]["hit"])
 
+    def test_discard_does_not_evict_a_replacement_snapshot(self):
+        clock = Mock(return_value=0)
+        cache = TTLCache(clock=clock)
+        first = cache.get("dataset_resource", "key", lambda: object())[0]
+        clock.return_value = 600
+        replacement = cache.get("dataset_resource", "key", lambda: object())[0]
+        cache.discard("dataset_resource", "key", first)
+        self.assertIs(cache.get("dataset_resource", "key", lambda: object())[0], replacement)
+        cache.discard("dataset_resource", "key", replacement)
+        self.assertFalse(cache.get("dataset_resource", "key", lambda: object())[1]["hit"])
+
     def test_environment_override_and_disabled(self):
         with patch.dict(os.environ, {"CACHE_DEFAULT_TTL": "900", "CACHE_SEARCH_TTL": "100",
                                      "CACHE_MAX_ENTRIES": "30", "CACHE_MAX_BYTES": "2000"}, clear=True):
