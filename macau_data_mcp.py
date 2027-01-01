@@ -371,7 +371,9 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
         "details_example": {"tool": "find_bus_routes"},
         "cache_guidance": "Data tools report cache.hit, cache.age_seconds and cache.ttl_seconds. retrieved_at "
                           "is the original fetch time. Use record timestamps and catalogue dates for source freshness.",
-        "upstream_guidance": "Read-only requests retry transient failures within a shared tool time budget. "
+        "upstream_guidance": f"Eligible read-only requests retry transient failures. Each upstream operation has "
+                             f"up to {upstream.POLICY.operation_timeout:g} seconds within the shared "
+                             f"{upstream.POLICY.tool_timeout:g}-second tool budget. "
                              "A persistent upstream error means data could not be retrieved or validated. "
                              "Check each live bus direction for partial results.",
         "steps": [
