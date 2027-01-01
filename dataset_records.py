@@ -151,6 +151,10 @@ def xls_cell_value(cell, datemode):
     return cell.value
 
 
+def archive_path(name):
+    return PurePosixPath(name.replace("\\", "/"))
+
+
 def archive_table(data, archive_member, sheet, where, offset, limit):
     with ZipFile(io.BytesIO(data)) as archive:
         entries = archive.infolist()
@@ -161,7 +165,7 @@ def archive_table(data, archive_member, sheet, where, offset, limit):
                 raise ValueError("Use sheet to select an XLSX worksheet")
             return read_workbook(data, "xlsx", sheet, where, offset, limit)
 
-        members = [(entry, PurePosixPath(entry.filename).suffix[1:].lower())
+        members = [(entry, archive_path(entry.filename).suffix[1:].lower())
                    for entry in entries if not entry.is_dir()]
         tables = [(entry, suffix) for entry, suffix in members if suffix in TABLE_SUFFIXES]
         if archive_member is None:
@@ -171,11 +175,11 @@ def archive_table(data, archive_member, sheet, where, offset, limit):
                                    for entry, suffix in tables), where, offset, limit)
             return {"format": "zip", "members": page.pop("records"), **page}
 
-        target = archive_member.casefold()
-        matches = [(entry, suffix) for entry, suffix in tables if entry.filename.casefold() == target]
+        target = str(archive_path(archive_member)).casefold()
+        matches = [(entry, suffix) for entry, suffix in tables if str(archive_path(entry.filename)).casefold() == target]
         if not matches:
             matches = [(entry, suffix) for entry, suffix in tables
-                       if PurePosixPath(entry.filename).name.casefold() == target]
+                       if archive_path(entry.filename).name.casefold() == target]
         if len(matches) != 1:
             raise ValueError("Select an available archive_member by its full path or unique filename")
         entry, suffix = matches[0]
@@ -194,8 +198,11 @@ def archive_table(data, archive_member, sheet, where, offset, limit):
 def read_dbf(data, archive, member_name, where, offset, limit):
     import shapefile
 
-    codepage = str(PurePosixPath(member_name).with_suffix(".cpg")).casefold()
-    entry = next((entry for entry in archive.infolist() if entry.filename.casefold() == codepage), None)
+    codepage = str(archive_path(member_name).with_suffix(".cpg")).casefold()
+    matches = [entry for entry in archive.infolist() if str(archive_path(entry.filename)).casefold() == codepage]
+    if len(matches) > 1:
+        raise ValueError("Ambiguous DBF code page file")
+    entry = matches[0] if matches else None
     encoding = "utf-8"
     if entry is not None:
         if entry.file_size > 256:

@@ -5,7 +5,6 @@ from collections import defaultdict
 from dataclasses import dataclass
 from io import BytesIO
 from math import hypot, isclose, isfinite
-from pathlib import PurePosixPath
 from unicodedata import normalize
 from zipfile import ZipFile
 
@@ -13,7 +12,7 @@ import shapefile
 from pyproj import CRS, Geod, Transformer
 from pyproj.exceptions import ProjError
 
-from dataset_records import MAX_MEMBER_BYTES, archive_table
+from dataset_records import MAX_MEMBER_BYTES, archive_path, archive_table
 
 
 MACAU_GRID = CRS.from_epsg(8433)
@@ -47,12 +46,23 @@ def grid_positions(rows):
     return points
 
 
+def companion_member(archive, member, suffix):
+    expected = archive_path(member).with_suffix(suffix)
+    matches = [entry for entry in archive.infolist()
+               if str(archive_path(entry.filename)).casefold() == str(expected).casefold()]
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous bus archive member {expected}")
+    return matches[0] if matches else None
+
+
 def check_grid_projection(archive, member):
-    if member not in archive.namelist() or archive.getinfo(member).file_size > 4096:
-        raise ValueError(f"Missing or invalid projection for {PurePosixPath(member).stem}")
+    projection = companion_member(archive, member, ".prj")
+    if projection is None or projection.file_size > 4096:
+        raise ValueError(f"Missing or invalid projection for {archive_path(member).stem}")
+    member = projection.filename
     try:
-        crs = CRS.from_wkt(archive.read(member).decode("utf-8-sig").strip())
-    except ProjError as error:
+        crs = CRS.from_wkt(archive.read(projection).decode("utf-8-sig").strip())
+    except (ProjError, UnicodeError) as error:
         raise ValueError(f"Cannot read bus stop projection {member}") from error
     operation = crs.coordinate_operation
     expected = MACAU_GRID.coordinate_operation
@@ -69,55 +79,84 @@ def check_grid_projection(archive, member):
         for param in expected.params
     ):
         raise ValueError(f"Unexpected Macau Grid parameters in {member}")
+    return member
 
 
 def pole_geometry(archive, dbf, encoding, missing):
-    shape = str(PurePosixPath(dbf).with_suffix(".shp"))
-    if shape not in archive.namelist():
-        return {}, {}
-    if archive.getinfo(shape).file_size > MAX_MEMBER_BYTES:
+    shape = companion_member(archive, dbf, ".shp")
+    if shape is None:
+        return {}, None, None
+    if shape.file_size > MAX_MEMBER_BYTES:
         raise ValueError("BUS_POLE geometry exceeds the 32 MiB archive member limit")
-    projection = str(PurePosixPath(dbf).with_suffix(".prj"))
-    check_grid_projection(archive, projection)
+    projection = check_grid_projection(archive, shape.filename)
     try:
         with shapefile.Reader(shp=BytesIO(archive.read(shape)), dbf=BytesIO(archive.read(dbf)),
                               encoding=encoding) as reader:
             if reader.shapeType not in (shapefile.POINT, shapefile.POINTM, shapefile.POINTZ):
                 raise ValueError("Expected point geometry for BUS_POLE")
+            records = reader.iterRecords(fields=["POLE_ID"], deleted_as_None=True)
             points = grid_positions(
-                {"POLE_ID": entry.record["POLE_ID"], "POINT_X": entry.shape.points[0][0],
-                 "POINT_Y": entry.shape.points[0][1]}
-                for entry in reader.iterShapeRecords()
-                if entry.shape.points and entry.record["POLE_ID"] in missing
+                {"POLE_ID": record["POLE_ID"], "POINT_X": geometry.points[0][0], "POINT_Y": geometry.points[0][1]}
+                for geometry, record in zip(reader.iterShapes(), records, strict=True)
+                if record is not None and geometry.points and int(record["POLE_ID"]) in missing
             )
     except shapefile.ShapefileException as error:
         raise ValueError("Could not read BUS_POLE geometry") from error
-    return points, {"fallback_geometry": shape, "fallback_projection": projection}
+    return points, shape.filename, projection
+
+
+def require_columns(table, columns):
+    records = table["records"]
+    missing = sorted(columns - records[0].keys()) if records else sorted(columns)
+    if missing:
+        raise ValueError(f"Missing required bus data in {table['archive_member']}: {', '.join(missing)}")
 
 
 def bus_tables(data):
-    sequence = archive_table(data, "BUS_ROUTE_SEQ.xls", None, None, 0, None)
-    poles = archive_table(data, "BUS_POLE.dbf", None, None, 0, None)
     listing = archive_table(data, None, None, None, 0, None)
+    entries = [entry["name"] for entry in listing["members"]]
+
+    def required_table(name):
+        matches = [entry for entry in entries if archive_path(entry).name.casefold() == name.casefold()]
+        if len(matches) != 1:
+            raise ValueError(f"Expected one {name} in the bus route archive, found {len(matches)}")
+        return archive_table(data, matches[0], None, None, 0, None)
+
+    sequence = required_table("BUS_ROUTE_SEQ.xls")
+    poles = required_table("BUS_POLE.dbf")
+    require_columns(sequence, {"ROUTE_NO", "ROUTE_ID", "DIRECTION", "SEQ", "POLE_ID", "NAME"})
+    require_columns(poles, {"POLE_ID", "SID", "ALIAS", "P_ALIAS", "P_NAME"})
     matches = [
-        entry["name"] for entry in listing["members"]
-        if PurePosixPath(entry["name"]).name.casefold() == "bus_stop.dbf"
-        and "exportshapefile4webservices" in PurePosixPath(entry["name"]).parent.name.casefold()
+        entry for entry in entries
+        if archive_path(entry).name.casefold() == "bus_stop.dbf"
+        and "exportshapefile4webservices" in archive_path(entry).parent.name.casefold()
     ]
-    if len(matches) != 1:
-        raise ValueError("Expected one WebServices BUS_STOP.dbf in the bus route archive")
-    positions = archive_table(data, matches[0], None, None, 0, None)
-    projection = str(PurePosixPath(matches[0]).with_suffix(".prj"))
-    members = {"route_sequence": sequence["archive_member"], "stop_names": poles["archive_member"],
-               "stop_coordinates": positions["archive_member"], "stop_projection": projection}
+    if len(matches) > 1:
+        raise ValueError("Ambiguous WebServices BUS_STOP.dbf in the bus route archive")
+    members = {"route_sequence": sequence["archive_member"], "stop_names": poles["archive_member"]}
     with ZipFile(BytesIO(data)) as archive:
-        check_grid_projection(archive, projection)
-        network = BusNetwork(sequence["records"], poles["records"], positions["records"])
+        positions = []
+        if matches:
+            table = archive_table(data, matches[0], None, None, 0, None)
+            require_columns(table, {"POLE_ID", "POINT_X", "POINT_Y"})
+            positions = table["records"]
+            members.update(stop_coordinates=matches[0], stop_projection=check_grid_projection(archive, matches[0]))
+        network = BusNetwork(sequence["records"], poles["records"], positions)
+        if not network.routes:
+            raise ValueError("BUS_ROUTE_SEQ.xls has no routes with pole IDs")
         missing = network.poles.keys() - network.gps_positions.keys()
         if missing:
-            fallback, fallback_members = pole_geometry(archive, poles["archive_member"], poles["encoding"], missing)
-            network.add_gps_positions(fallback)
-            members.update(fallback_members)
+            points, shape, projection = pole_geometry(archive, poles["archive_member"], poles["encoding"], missing)
+            network.add_gps_positions(points)
+            if matches and shape:
+                members.update(fallback_geometry=shape, fallback_projection=projection)
+            elif not matches:
+                if shape is None:
+                    raise ValueError("Expected BUS_POLE.shp beside BUS_POLE.dbf without WebServices BUS_STOP.dbf")
+                missing_routes = network.route_numbers.keys() - network.gps_positions.keys()
+                if missing_routes:
+                    raise ValueError(f"BUS_POLE.shp has no usable coordinates for {len(missing_routes)} route poles")
+                members.update(stop_coordinates=shape, stop_projection=projection)
     return network, members
 
 
@@ -129,6 +168,8 @@ class BusNetwork:
         self.alias_by_pole = {}
         for row in poles:
             pole_id = int(row["POLE_ID"])
+            if pole_id in self.poles:
+                raise ValueError(f"Duplicate POLE_ID {pole_id} in BUS_POLE.dbf")
             self.poles[pole_id] = {"pole_id": pole_id, "stop_id": int(row["SID"]),
                                    "code": row["P_ALIAS"], "name": row["P_NAME"]}
             self.alias_by_pole[pole_id] = row["ALIAS"]
@@ -141,8 +182,6 @@ class BusNetwork:
 
         points = grid_positions(row for row in positions
                                 if row.get("POLE_ID") and int(row["POLE_ID"]) in self.poles)
-        for pole_id, (x, y) in points.items():
-            self.poles[pole_id]["macau_grid"] = {"x": x, "y": y}
         self.gps_positions = {}
         self.add_gps_positions(points)
 
@@ -170,6 +209,7 @@ class BusNetwork:
         for pole_id, (x, y) in points.items():
             lon, lat = GRID_TO_WGS84.transform(x, y)
             if -180 <= lon <= 180 and -90 <= lat <= 90:
+                self.poles[pole_id]["macau_grid"] = {"x": x, "y": y}
                 self.gps_positions[pole_id] = (lon, lat)
 
     def nearby_stops(self, latitude, longitude, radius_m, limit):

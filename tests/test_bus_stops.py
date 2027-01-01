@@ -93,19 +93,28 @@ class BusStopTest(unittest.TestCase):
             writer.null()
             writer.record(3, 3, "M3_1", "M3", "缺座標")
 
-        def zip_data(projection):
+        def zip_data(projection, *, legacy=True, duplicate=False, geometry=True):
             with BytesIO() as data:
                 with ZipFile(data, "w") as archive:
-                    archive.writestr("BUS_POLE.shp", pole_shp.getvalue())
-                    archive.writestr("BUS_POLE.dbf", pole_dbf.getvalue())
-                    archive.writestr("BUS_POLE.prj", projection)
-                    archive.writestr("ExportShapeFile4WebServices/BUS_STOP.dbf", web_dbf.getvalue())
-                    archive.writestr("ExportShapeFile4WebServices/BUS_STOP.prj", PRJ)
+                    prefix = "" if legacy else "ExportShapeFile20270101/"
+                    archive.writestr(f"{prefix}BUS_ROUTE_SEQ.xls", b"")
+                    archive.writestr(f"{prefix}BUS_POLE.dbf", pole_dbf.getvalue())
+                    if geometry:
+                        shape = f"{prefix}Bus_Pole.SHP" if prefix else "BUS_POLE.shp"
+                        archive.writestr(shape, pole_shp.getvalue())
+                        archive.writestr(f"{prefix}BUS_POLE.prj", projection)
+                        if duplicate:
+                            archive.writestr(f"{prefix}BUS_POLE.shp", pole_shp.getvalue())
+                    if legacy:
+                        archive.writestr("ExportShapeFile4WebServices/BUS_STOP.dbf", web_dbf.getvalue())
+                        archive.writestr("ExportShapeFile4WebServices/BUS_STOP.prj", PRJ)
                 return data.getvalue()
 
+        sequence = route(1, 2)
+
         def read_table(data, member, *args):
-            if member == "BUS_ROUTE_SEQ.xls":
-                return {"archive_member": member, "records": route(1, 2)}
+            if member and member.endswith("BUS_ROUTE_SEQ.xls"):
+                return {"archive_member": member, "records": sequence}
             return archive_table(data, member, *args)
 
         with patch("bus_routes.archive_table", side_effect=read_table):
@@ -115,6 +124,27 @@ class BusStopTest(unittest.TestCase):
             self.assertEqual([stop["code"] for stop in stops], ["M1_1", "M2_1"])
             self.assertEqual(stops[1]["routes"], ["17"])
             self.assertEqual(members["fallback_geometry"], "BUS_POLE.shp")
-            self.assertNotIn("macau_grid", network.poles[2])
+            self.assertEqual(network.poles[1]["macau_grid"], {"x": 19995.7, "y": 18682.4})
+            self.assertEqual(network.poles[2]["macau_grid"], {"x": 19999.9, "y": 18670.5})
+            self.assertIn(2, network.nearby_poles([1], 15))
+            self.assertNotIn("macau_grid", network.poles[3])
             with self.assertRaisesRegex(ValueError, "Unexpected Macau Grid parameters"):
                 bus_tables(zip_data(PRJ.replace("113.5364694", "114.5364694")))
+
+            network, members = bus_tables(zip_data(PRJ, legacy=False))
+            stops, total = network.nearby_stops(*ORIGIN, 300, 10)
+            self.assertEqual(total, 1)
+            self.assertEqual([stop["code"] for stop in stops], ["M2_1"])
+            self.assertEqual(members["stop_coordinates"], "ExportShapeFile20270101/Bus_Pole.SHP")
+            self.assertEqual(members["stop_projection"], "ExportShapeFile20270101/BUS_POLE.prj")
+            self.assertEqual(network.poles[1]["macau_grid"], {"x": 22000, "y": 22000})
+            self.assertIn(2, network.nearby_poles([1], 4000))
+            self.assertEqual([p["code"] for p in network.route_stops("17", None)[0]["stops"]], ["M1_1", "M2_1"])
+
+            with self.assertRaisesRegex(ValueError, "Expected BUS_POLE.shp"):
+                bus_tables(zip_data(PRJ, legacy=False, geometry=False))
+            with self.assertRaisesRegex(ValueError, "Ambiguous bus archive member"):
+                bus_tables(zip_data(PRJ, legacy=False, duplicate=True))
+            sequence.append(route(3)[0])
+            with self.assertRaisesRegex(ValueError, "no usable coordinates for 1 route poles"):
+                bus_tables(zip_data(PRJ, legacy=False))
