@@ -17,6 +17,7 @@ from uuid import UUID
 from xml.etree import ElementTree
 from zipfile import BadZipFile, ZipFile
 
+import upstream
 from upstream import (RETRYABLE_STATUSES, AttemptError, PayloadError, UpstreamError,
                       remaining, request_with_retry)
 
@@ -58,7 +59,7 @@ def diagnostic_path(path):
 
 
 def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_only=False,
-          timeout=10, validate=None, gate=None):
+          timeout=None, validate=None, gate=None, refresh_code=None):
     target = urlsplit(url)
     if target.scheme != "https" or not target.hostname or target.username is not None:
         raise ValueError("Expected an HTTPS resource URL without embedded credentials")
@@ -77,42 +78,54 @@ def fetch(url, *, method="GET", body=None, form=None, app_code=None, government_
     elif body is not None:
         headers["Content-Type"] = "application/json; charset=utf-8"
         body = json.dumps(body, ensure_ascii=False).encode("utf-8")
-    if app_code:
+    if app_code or refresh_code is not None:
         if not target.hostname.endswith(".apigateway.data.gov.mo") or target.port not in (None, 443):
             raise ValueError("APPCODE requires a Macau government API gateway URL")
 
     open_request = build_opener(GovernmentRedirects()).open if government_only else urlopen
     method = method.upper()
 
-    def attempt(deadline):
+    def refresh_auth(status):
+        nonlocal app_code
+        app_code = refresh_code(status)
+
+    def attempt(deadline, timing):
         request = Request(url, data=body, headers=headers, method=method)
         if app_code:
             request.add_unredirected_header("Authorization", f"APPCODE {app_code}")
-        return read_response(open_request, request, timeout, deadline)
+        return read_response(open_request, request, timeout, deadline, timing)
 
     return request_with_retry(
         target.hostname, diagnostic_path(target.path), attempt,
         retryable=method in {"GET", "HEAD"} or (method == "POST" and url in READ_ONLY_POSTS),
-        validate=validate, gate=gate,
+        validate=validate, gate=gate, refresh_auth=refresh_auth if refresh_code is not None else None,
     )
 
 
-def read_response(open_request, request, timeout, deadline):
+def read_response(open_request, request, timeout, deadline, timing):
     status = content_type = None
     try:
-        socket_timeout = min(timeout, remaining(deadline))
+        socket_timeout = min(upstream.POLICY.socket_timeout if timeout is None else timeout, remaining(deadline))
+        timing.opening = upstream.monotonic()
         with open_request(request, timeout=socket_timeout) as response:
+            timing.headers = upstream.monotonic()
             status = response.status
             content_type = response.headers.get_content_type()
             data = bytearray()
             while len(data) <= MAX_BYTES:
                 remaining(deadline)
                 chunk = response.read1(min(64 * 1024, MAX_BYTES + 1 - len(data)))
+                if timing.monitor:
+                    timing.monitor.check(timing, total=len(data) + len(chunk), complete=not chunk)
                 if not chunk:
                     if getattr(response, "length", None):
                         raise IncompleteRead(b"")
+                    if not timing.monitor:
+                        timing.received = upstream.monotonic()
                     return bytes(data), content_type, response.geturl(), status
                 data.extend(chunk)
+                if not timing.monitor:
+                    timing.bytes_read = len(data)
             raise AttemptError("download_limit_exceeded", status=status, content_type=content_type)
     except HTTPError as error:
         with error:
@@ -168,7 +181,12 @@ def dataset_detail(dataset_id):
     return detail
 
 
-def resolve(dataset_id, kind, index, params, *, government_only=False, detail=None, validate=None):
+class ResourceUnavailable(ValueError):
+    """A cached catalogue selection may no longer be current."""
+
+
+def resolve(dataset_id, kind, index, params, *, government_only=False, detail=None, validate=None,
+            refresh_detail=None):
     if detail is None:
         detail = dataset_detail(dataset_id)
     if str(detail["info"].get("openType")) == "1":
@@ -182,7 +200,7 @@ def resolve(dataset_id, kind, index, params, *, government_only=False, detail=No
     else:
         resources = {"file": files, "api": apis}[kind]
     if index >= len(resources):
-        raise ValueError(f"{kind} resource {index + 1} unavailable ({len(resources)} found)")
+        raise ResourceUnavailable(f"{kind} resource {index + 1} unavailable ({len(resources)} found)")
     resource = resources[index]
 
     if kind == "file":
@@ -193,7 +211,7 @@ def resolve(dataset_id, kind, index, params, *, government_only=False, detail=No
     else:
         api = portal_data(f"/api/{resource['apiId']}")
         if api.get("apiStatus") != "RELEASED" or not api.get("apiPath"):
-            raise ValueError("API resource has no released invocation URL")
+            raise ResourceUnavailable("API resource has no released invocation URL")
         method = api["httpMethod"].upper()
         url = api["apiPath"]
         if method == "GET":
@@ -202,8 +220,20 @@ def resolve(dataset_id, kind, index, params, *, government_only=False, detail=No
             url = urlunsplit(parts._replace(query=urlencode(query + list(params.items()), doseq=True)))
         elif method != "POST":
             raise ValueError(f"Unsupported API method: {method}")
+
+        def refresh_code(status):
+            nonlocal detail
+            detail = refresh_detail(status) if refresh_detail else dataset_detail(dataset_id)
+            candidates = detail.get("apis") or []
+            if (str(detail["info"].get("openType")) == "1" or index >= len(candidates)
+                    or candidates[index]["apiId"] != resource["apiId"]):
+                raise UpstreamError("API selection changed during authorization refresh")
+            return detail.get("appCode")
+
+        gateway = (urlsplit(url).hostname or "").endswith(".apigateway.data.gov.mo")
         result = fetch(url, method=method, body=params if method == "POST" else None,
-                       app_code=detail.get("appCode"), government_only=government_only, validate=validate)
+                       app_code=detail.get("appCode"), government_only=government_only, validate=validate,
+                       refresh_code=refresh_code if gateway else None)
     return kind, detail["title"].split("☯", 1)[0], result
 
 
