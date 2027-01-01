@@ -19,8 +19,8 @@ FastMCP 提供本機 stdio 和 Streamable HTTP。遠端客戶端可透過 FastMC
 | `HTTP_MAX_RETRIES` | 2 | 每個可重試請求在首次嘗試後的最大重試次數。設為 0 停用 |
 | `HTTP_RETRY_BACKOFF` | 0.5 秒 | 首次退避的上限，後續按次倍增。隨機等待上限的一半至上限 |
 | `HTTP_RETRY_MAX_BACKOFF` | 5 秒 | 隨機退避的上限 |
-| `HTTP_OPERATION_TIMEOUT` | 45 秒 | 單個上游操作的總時限，包括所有嘗試、等待和驗證 |
-| `MCP_TOOL_TIMEOUT` | 60 秒 | 單次 MCP 工具共用的時限，包括快取等待、順序查詢及多路線查詢 |
+| `HTTP_OPERATION_TIMEOUT` | 90 秒 | 單個上游操作的總時限，包括所有嘗試、等待和驗證 |
+| `MCP_TOOL_TIMEOUT` | 120 秒 | 單次 MCP 工具共用的時限，包括快取等待、順序查詢及多路線查詢 |
 
 每個上游操作以本身的時限和工具剩餘時間中較短者為準。`how_to()` 的 `upstream_guidance` 顯示伺服器實際採用的設定。測試預設時限時，客戶端可以使用 75 秒，讓伺服器有時間自行完成或回報逾時。
 

@@ -43,8 +43,8 @@ class RetryPolicy:
     retries: int = 2
     backoff: float = 0.5
     max_backoff: float = 5.0
-    operation_timeout: float = 45.0
-    tool_timeout: float = 60.0
+    operation_timeout: float = 90.0
+    tool_timeout: float = 120.0
 
     @classmethod
     def from_environment(cls):

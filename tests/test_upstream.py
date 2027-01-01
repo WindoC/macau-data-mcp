@@ -77,22 +77,22 @@ class RetryTest(unittest.TestCase):
         with patch.dict(os.environ, {}, clear=True):
             policy = RetryPolicy.from_environment()
         self.assertEqual(policy, RetryPolicy())
-        self.assertEqual((policy.operation_timeout, policy.tool_timeout), (45, 60))
+        self.assertEqual((policy.operation_timeout, policy.tool_timeout), (90, 120))
         self.assertEqual((policy.retries, policy.backoff, policy.max_backoff), (2, 0.5, 5))
         with patch.dict(os.environ, {"HTTP_OPERATION_TIMEOUT": "35", "MCP_TOOL_TIMEOUT": "50"}, clear=True):
             policy = RetryPolicy.from_environment()
         self.assertEqual((policy.operation_timeout, policy.tool_timeout), (35, 50))
 
     def test_retry_past_old_budget_and_cap_at_remaining_tool_time(self):
-        self.open.side_effect = [http_error(429, "31"), Response()]
+        self.open.side_effect = [http_error(429, "57"), Response()]
         token = upstream.TOOL_DEADLINE.set(self.now + RetryPolicy().tool_timeout)
         try:
             with patch.object(upstream, "POLICY", RetryPolicy()):
                 self.assertEqual(fetch(URL, government_only=True)[0], b"{}")
-                self.assertEqual(self.sleeps, [31])
+                self.assertEqual(self.sleeps, [57])
                 with patch.object(upstream, "run_http", return_value=(b"{}", "application/json", URL, 200)) as request:
                     fetch(URL, government_only=True)
-                    self.assertEqual(request.call_args.args[1], 160)
+                    self.assertEqual(request.call_args.args[1], 220)
         finally:
             upstream.TOOL_DEADLINE.reset(token)
 
