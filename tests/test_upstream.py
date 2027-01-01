@@ -244,6 +244,40 @@ class MCPUpstreamTest(unittest.IsolatedAsyncioTestCase):
             self.assertFalse(recovered["sources"]["parking_details"]["cache"]["hit"])
             self.assertEqual(self.counts[("/car_park_detail", "")], 6)
 
+    async def test_raw_parking_read_retries_and_refreshes_shared_snapshot_at_its_own_ttl(self):
+        raw_arguments = {"dataset_uuid": server.PARKING_DETAILS, "kind": "api", "limit": 1}
+        parking_arguments = {"place": "官也街"}
+        async with Client(server.mcp) as client:
+            with self.assertLogs(upstream.logger, "INFO") as logs:
+                raw = (await client.call_tool("read_dataset", raw_arguments)).data
+            parking = (await client.call_tool("find_parking", parking_arguments)).data
+            source = parking["sources"]["parking_details"]
+            self.assertEqual(source["retrieved_at"], raw["retrieved_at"])
+            self.assertEqual(raw["cache"]["ttl_seconds"], 600)
+            self.assertTrue(source["cache"]["hit"])
+            self.assertEqual(source["cache"]["ttl_seconds"], 86400)
+            self.assertEqual(self.counts[("/car_park_detail", "")], 2)
+
+            self.now = 600
+            self.fail_parking = True
+            failed = await client.call_tool("read_dataset", raw_arguments, raise_on_error=False)
+            self.assertTrue(failed.is_error)
+            self.assertIn("valid XML (3 attempts)", str(failed.content))
+            self.assertEqual(self.counts[("/car_park_detail", "")], 5)
+            parking = (await client.call_tool("find_parking", parking_arguments)).data
+            self.assertEqual(parking["sources"]["parking_details"]["cache"]["age_seconds"], 600)
+            self.assertEqual(self.counts[("/car_park_detail", "")], 5)
+
+            self.fail_parking = False
+            refreshed = (await client.call_tool("read_dataset", raw_arguments)).data
+            self.assertFalse(refreshed["cache"]["hit"])
+            parking = (await client.call_tool("find_parking", parking_arguments)).data
+            source = parking["sources"]["parking_details"]
+            self.assertEqual(source["cache"]["age_seconds"], 0)
+            self.assertEqual(source["retrieved_at"], refreshed["retrieved_at"])
+            self.assertEqual(self.counts[("/car_park_detail", "")], 6)
+        self.assertTrue(any('"reason": "invalid_xml"' in row.message for row in logs.records))
+
     async def test_live_routes_partial_failure_aliases_and_expiry(self):
         with (
             patch.object(server, "load_bus_network", return_value=(routes_at_pole(3), {})) as static,

@@ -47,6 +47,19 @@ class TTLCacheTest(unittest.TestCase):
         cache.discard("dataset_resource", "key", replacement)
         self.assertFalse(cache.get("dataset_resource", "key", lambda: object())[1]["hit"])
 
+    def test_shared_entry_obeys_each_readers_ttl_and_replaces_its_size(self):
+        clock = Mock(return_value=0)
+        cache = TTLCache(clock=clock)
+        loader = Mock(side_effect=[b"first", b"second"])
+        cache.get("parking_details", "key", loader, ttl=600, retain_for=86400)
+        clock.return_value = 600
+        old, info = cache.get("parking_details", "key", loader)
+        self.assertEqual((old, info["ttl_seconds"], info["hit"]), (b"first", 86400, True))
+        new, info = cache.get("parking_details", "key", loader, ttl=600, retain_for=86400)
+        self.assertEqual((new, info["ttl_seconds"], info["hit"]), (b"second", 600, False))
+        self.assertEqual(cache.get("parking_details", "key", loader)[0], b"second")
+        self.assertEqual(cache._size, cache._entries[("parking_details", "key")].size)
+
     def test_environment_override_and_disabled(self):
         with patch.dict(os.environ, {"CACHE_DEFAULT_TTL": "900", "CACHE_SEARCH_TTL": "100",
                                      "CACHE_MAX_ENTRIES": "30", "CACHE_MAX_BYTES": "2000"}, clear=True):

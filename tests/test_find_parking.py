@@ -18,12 +18,16 @@ class FindParkingTest(unittest.TestCase):
         page = read_records(archive, "text/xml", offset=0, limit=200, where=None)
         self.assertEqual(page["next_offset"], 1)
 
-        with patch("macau_data_mcp.resolve") as resolve:
+        with (
+            patch("macau_data_mcp.dataset_detail", return_value={"info": {}}),
+            patch("macau_data_mcp.resolve") as resolve,
+        ):
             resolve.side_effect = lambda *args, validate, **kwargs: (
                 "api", "title", (validate(archive), "text/xml", "https://data.gov.mo/sample", 200),
             )
-            records, _ = parking_feed("dataset", "CP_ID")
+            (payload, _, _, _), records = parking_feed("dataset", "CP_ID")
 
+        self.assertEqual(payload, archive)
         self.assertEqual(list(records), ["1", "2"])
         self.assertEqual(resolve.call_args.args, ("dataset", "api", 0, {}))
 

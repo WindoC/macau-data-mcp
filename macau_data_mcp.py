@@ -99,6 +99,10 @@ PARKING_SPACE_FIELDS = {
 }
 PARKING_DETAILS = "ac55c2f1-780a-4dc8-875f-851b2203b706"
 PARKING_AVAILABILITY = "ea50a770-cc35-47cc-a3ba-7f60092d4bc4"
+PARKING_FEEDS = {
+    PARKING_DETAILS: ("parking_details", "CP_ID"),
+    PARKING_AVAILABILITY: ("parking_availability", "ID"),
+}
 BUS_ROUTES = "e7b2e84d-3333-42f0-b676-64ce95306f0d"
 BUS_ARCHIVE_RESOURCE = (BUS_ROUTES, "file", 1, "{}")
 MACAU_TIME = timezone(timedelta(hours=8))
@@ -224,7 +228,9 @@ def how_to(tool: ToolName | None = None) -> dict[str, Any]:
                          "Pages and local filters share a cached snapshot for the same resource selector and API "
                          "parameters. Compare retrieval times across pages and preserve live record timestamps.",
                          "For the bus route dataset, select kind=file and resource=1 without params to share the "
-                         "raw ZIP cache with static bus index builds in the same server process."],
+                         "raw ZIP cache with static bus index builds in the same server process.",
+                         "For either parking dataset, select kind=api and resource=1 without params to share the "
+                         "validated API snapshot with find_parking. The raw resource TTL still applies."],
         },
         "find_parking": {
             "purpose": "List nearby public car parks by straight-line distance and report their spaces.",
@@ -472,10 +478,10 @@ def dataset_info_snapshot(dataset_id, api_resource):
     return {**result, "cache": cache}
 
 
-def download_records(dataset_id, kind, resource, params):
+def download_records(dataset_id, kind, resource, params, *, validate=None):
     detail = dataset_detail(dataset_id)
     kind, title, (data, content_type, url, _) = resolve(
-        dataset_id, kind, resource - 1, params, government_only=True, detail=detail,
+        dataset_id, kind, resource - 1, params, government_only=True, detail=detail, validate=validate,
     )
     retrieved_at = retrieval_time()
     suffix = PurePosixPath(urlsplit(url).path).suffix.lstrip(".")
@@ -504,8 +510,12 @@ def resource_snapshot(key):
 
 
 def load_records(dataset_id, kind, resource, params, where, sheet, offset, limit, archive_member=None):
-    key = (dataset_id, kind, resource, json.dumps(params or {}, sort_keys=True))
-    (data, content_type, suffix, source), cache = resource_snapshot(key)
+    if dataset_id in PARKING_FEEDS and kind == "api" and resource == 1 and not params:
+        (snapshot, _), cache = parking_resource_snapshot(dataset_id, raw=True)
+    else:
+        key = (dataset_id, kind, resource, json.dumps(params or {}, sort_keys=True))
+        snapshot, cache = resource_snapshot(key)
+    data, content_type, suffix, source = snapshot
     payload = read_records(data, content_type, offset=offset, limit=limit, where=where,
                            sheet=sheet, suffix=suffix, archive_member=archive_member)
     return {**source, **payload, "cache": cache}
@@ -568,17 +578,24 @@ def parse_parking(data, id_column):
 
 
 def parking_feed(dataset_id, id_column):
-    _, _, (rows, _, url, _) = resolve(dataset_id, "api", 0, {}, government_only=True,
-                                      validate=lambda data: parse_parking(data, id_column))
-    retrieved_at = retrieval_time()
-    return rows, {"dataset_uuid": dataset_id, "source": dataset_source(dataset_id),
-                  "resource_source": safe_source(url), "retrieved_at": retrieved_at}
+    (data, rows), content_type, suffix, source = download_records(
+        dataset_id, "api", 1, {}, validate=lambda data: (data, parse_parking(data, id_column)),
+    )
+    return (data, content_type, suffix, source), rows
 
 
-def parking_snapshot(policy, dataset_id, id_column):
-    (rows, source), cache = CACHE.get(policy, (dataset_id, id_column),
-                                      lambda: parking_feed(dataset_id, id_column))
-    return rows, {**source, "cache": cache}
+def parking_resource_snapshot(dataset_id, *, raw=False):
+    policy, id_column = PARKING_FEEDS[dataset_id]
+    parking_ttl = CACHE.ttls[policy]
+    raw_ttl = CACHE.ttls["dataset_resource"]
+    return CACHE.get(policy, dataset_id, lambda: parking_feed(dataset_id, id_column),
+                     ttl=raw_ttl if raw else parking_ttl, retain_for=max(raw_ttl, parking_ttl))
+
+
+def parking_snapshot(dataset_id):
+    ((_, _, _, source), rows), cache = parking_resource_snapshot(dataset_id)
+    fields = ("dataset_uuid", "source", "resource_source", "retrieved_at")
+    return rows, {**{field: source[field] for field in fields}, "cache": cache}
 
 
 def straight_line_metres(latitude, longitude, other_latitude, other_longitude):
@@ -672,8 +689,8 @@ async def find_parking(
     """
     origin = parking_origin(place, latitude, longitude)
     (details, details_source), (availability, availability_source) = await asyncio.gather(
-        call(parking_snapshot, "parking_details", PARKING_DETAILS, "CP_ID"),
-        call(parking_snapshot, "parking_availability", PARKING_AVAILABILITY, "ID"),
+        call(parking_snapshot, PARKING_DETAILS),
+        call(parking_snapshot, PARKING_AVAILABILITY),
     )
     candidates = nearby_parking(origin, details, availability, radius_m, space_type)
     return {"origin": origin, "radius_m": radius_m, "distance_type": "straight_line_to_car_park",

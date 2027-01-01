@@ -139,6 +139,8 @@ The server caches search results, raw resources and parking availability for 10 
 
 For the bus route dataset, `read_dataset` with `kind="file"`, `resource=1` and no `params` shares the raw ZIP cache used to build the static bus index in the same server process.
 
+For both parking datasets, use `read_dataset` with `kind="api"`, `resource=1` and no `params` to share the validated API snapshot with `find_parking` in the same process. Raw reads keep the 10-minute default TTL. When a raw read refreshes the snapshot, `find_parking` can use the refreshed data immediately.
+
 Eligible upstream reads retry transient failures within a configurable deadline. Live bus queries retain successful directions and report `upstream_error` for directions that fail. [Retry and timeout settings](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md#上游重試及時限)
 
 ## Bus route search proof of concept

@@ -251,11 +251,20 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
         second = await call("find_parking", query | {"limit": 1})
         self.assertEqual(second["parking"][0]["updated_at"], "2026-12-27T09:00:00+08:00")
         self.assertEqual(second["parking"][0]["available_spaces_by_type"]["car"], 0)
-        for policy, ttl in (("parking_details", 86400), ("parking_availability", 600)):
+        for policy, ttl, dataset_id, id_column in (
+            ("parking_details", 86400, server.PARKING_DETAILS, "CP_ID"),
+            ("parking_availability", 600, server.PARKING_AVAILABILITY, "ID"),
+        ):
             self.assertFalse(first["sources"][policy]["cache"]["hit"])
             self.assertTrue(second["sources"][policy]["cache"]["hit"])
             self.assertEqual(second["sources"][policy]["cache"]["ttl_seconds"], ttl)
             self.assertEqual(second["sources"][policy]["retrieved_at"], RETRIEVED_AT)
+            raw = await call("read_dataset", {"dataset_uuid": dataset_id, "kind": "api", "where": {id_column: "1"}})
+            self.assertTrue(raw["cache"]["hit"])
+            self.assertEqual(raw["cache"]["ttl_seconds"], 600)
+            self.assertEqual(raw["retrieved_at"], first["sources"][policy]["retrieved_at"])
+            self.assertEqual(raw["resource_source"], first["sources"][policy]["resource_source"])
+            self.assertEqual(raw["records"][0][id_column], first["parking"][0]["parking_id"])
 
         guide = await call("how_to", {"tool": "find_bus_stops"})
         self.assertEqual(guide["tool"], "find_bus_stops")
