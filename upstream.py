@@ -43,8 +43,8 @@ class RetryPolicy:
     retries: int = 2
     backoff: float = 0.5
     max_backoff: float = 5.0
-    operation_timeout: float = 30.0
-    tool_timeout: float = 30.0
+    operation_timeout: float = 90.0
+    tool_timeout: float = 120.0
 
     @classmethod
     def from_environment(cls):
@@ -52,8 +52,8 @@ class RetryPolicy:
             retries=setting("HTTP_MAX_RETRIES", 2, 0, 10),
             backoff=setting("HTTP_RETRY_BACKOFF", 0.5, 0, 60),
             max_backoff=setting("HTTP_RETRY_MAX_BACKOFF", 5.0, 0, 60),
-            operation_timeout=setting("HTTP_OPERATION_TIMEOUT", 30.0, 0.1, 300),
-            tool_timeout=setting("MCP_TOOL_TIMEOUT", 30.0, 0.1, 300),
+            operation_timeout=setting("HTTP_OPERATION_TIMEOUT", cls.operation_timeout, 0.1, 300),
+            tool_timeout=setting("MCP_TOOL_TIMEOUT", cls.tool_timeout, 0.1, 300),
         )
 
 

@@ -137,7 +137,11 @@ This version can read government HTTPS resources that do not require a portal lo
 
 The server caches search results, raw resources and parking availability for 10 minutes by default. Dataset info lasts 1 hour, the shared static bus index and diversion notices 6 hours, and parking details 24 hours. Both live bus tools share a 30-second cache per route and API direction. A cache hit preserves the original `retrieved_at`. Report parking availability using the record's `updated_at` in Macau time. [Cache configuration](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md#快取)
 
-Eligible upstream reads retry transient failures within a configurable deadline. Live bus queries retain successful directions and report `upstream_error` for directions that fail. [Retry and timeout settings](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md#上游重試及時限)
+For the bus route dataset, `read_dataset` with `kind="file"`, `resource=1` and no `params` shares the raw ZIP cache used to build the static bus index in the same server process.
+
+For both parking datasets, use `read_dataset` with `kind="api"`, `resource=1` and no `params` to share the validated API snapshot with `find_parking` in the same process. Raw reads keep the 10-minute default TTL. When a raw read refreshes the snapshot, `find_parking` can use the refreshed data immediately.
+
+Eligible upstream reads retry transient failures within the default 90-second HTTP operation and shared 120-second tool budgets. Live bus queries retain successful directions and report `upstream_error` for directions that fail. [Retry and timeout settings](https://github.com/WindoC/macau-data-mcp/blob/master/docs/architecture.md#上游重試及時限)
 
 ## Bus route search proof of concept
 

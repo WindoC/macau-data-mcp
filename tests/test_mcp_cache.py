@@ -2,9 +2,11 @@ import json
 import sys
 import unittest
 from contextlib import contextmanager
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import parse_qs, urlsplit
+from zipfile import ZipFile
 
 import httpx2
 from fastmcp import Client
@@ -25,7 +27,12 @@ RETRIEVED_AT = "2026-12-27T01:02:03+00:00"
 @contextmanager
 def sample_upstream():
     detail = {"title": "Visitor arrivals", "info": {"openType": "0", "updateTime": "2026-12-01"},
+              "file": [{"fileId": 722, "suffix": "zip"}],
               "apis": [{"apiId": 12, "apiName": "Arrivals"}], "appCode": "fixture-only"}
+    archive = BytesIO()
+    with ZipFile(archive, "w") as snapshot:
+        snapshot.writestr("poles.csv", "pole_id,code\n1,M1_1\n")
+    bus_zip = archive.getvalue()
     poles = [{"POLE_ID": pole, "SID": pole, "P_NAME": name, "P_ALIAS": f"M{pole}_1", "ALIAS": f"M{pole}"}
              for pole, name in enumerate(("起點", "終點", "其他站"), 1)]
     sequence = [{"ROUTE_NO": 1, "ROUTE_ID": 10, "DIRECTION": "A", "NAME": "起點 <==> 終點",
@@ -57,7 +64,7 @@ def sample_upstream():
             if not bus_failed_once:
                 bus_failed_once = True
                 raise UpstreamError("Bus dataset temporarily unavailable")
-            return "file", "Routes", (b"fixture", "application/zip", SOURCE, 200)
+            return "file", "Routes", (bus_zip, "application/zip", SOURCE, 200)
         year = params["from_year"]
         if year == 2022 and not failed_once:
             failed_once = True
@@ -117,6 +124,39 @@ def sample_upstream():
 def serve_stdio():
     with sample_upstream():
         server.main()
+
+
+class BusArchiveCacheTest(unittest.TestCase):
+    def read_zip(self):
+        return server.load_records(server.BUS_ROUTES, "file", 1, None, None, None, 0, 25)
+
+    def test_raw_zip_can_warm_index_and_expires_independently(self):
+        with sample_upstream() as (requests, builds, now):
+            with self.assertRaisesRegex(UpstreamError, "temporarily unavailable"):
+                self.read_zip()
+            raw = self.read_zip()
+            with patch.object(server, "retrieval_time", return_value="2026-12-27T01:03:03+00:00"):
+                _, indexed = server.bus_snapshot()
+                self.assertEqual(indexed["retrieved_at"], raw["retrieved_at"])
+                self.assertEqual(requests.call_count, 2)
+                now[0] += 600
+                self.assertNotEqual(self.read_zip()["retrieved_at"], indexed["retrieved_at"])
+                self.assertTrue(server.bus_snapshot()[1]["cache"]["hit"])
+                self.assertEqual(requests.call_count, 3)
+            builds.assert_called_once()
+
+    def test_index_rejection_allows_raw_read_and_a_fresh_index_attempt(self):
+        with sample_upstream() as (requests, builds, _):
+            with self.assertRaises(UpstreamError):
+                self.read_zip()
+            self.assertEqual(self.read_zip()["members"][0]["name"], "poles.csv")
+            builds.side_effect = ValueError("Unsupported bus archive")
+            with self.assertRaisesRegex(ValueError, "Unsupported bus archive"):
+                server.bus_snapshot()
+            self.assertEqual(requests.call_count, 2)
+            builds.side_effect = None
+            server.bus_snapshot()
+            self.assertEqual(requests.call_count, 3)
 
 
 class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
@@ -211,11 +251,20 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
         second = await call("find_parking", query | {"limit": 1})
         self.assertEqual(second["parking"][0]["updated_at"], "2026-12-27T09:00:00+08:00")
         self.assertEqual(second["parking"][0]["available_spaces_by_type"]["car"], 0)
-        for policy, ttl in (("parking_details", 86400), ("parking_availability", 600)):
+        for policy, ttl, dataset_id, id_column in (
+            ("parking_details", 86400, server.PARKING_DETAILS, "CP_ID"),
+            ("parking_availability", 600, server.PARKING_AVAILABILITY, "ID"),
+        ):
             self.assertFalse(first["sources"][policy]["cache"]["hit"])
             self.assertTrue(second["sources"][policy]["cache"]["hit"])
             self.assertEqual(second["sources"][policy]["cache"]["ttl_seconds"], ttl)
             self.assertEqual(second["sources"][policy]["retrieved_at"], RETRIEVED_AT)
+            raw = await call("read_dataset", {"dataset_uuid": dataset_id, "kind": "api", "where": {id_column: "1"}})
+            self.assertTrue(raw["cache"]["hit"])
+            self.assertEqual(raw["cache"]["ttl_seconds"], 600)
+            self.assertEqual(raw["retrieved_at"], first["sources"][policy]["retrieved_at"])
+            self.assertEqual(raw["resource_source"], first["sources"][policy]["resource_source"])
+            self.assertEqual(raw["records"][0][id_column], first["parking"][0]["parking_id"])
 
         guide = await call("how_to", {"tool": "find_bus_stops"})
         self.assertEqual(guide["tool"], "find_bus_stops")
@@ -238,6 +287,10 @@ class MCPTransportCacheTest(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(error.is_error)
         self.assertIn("Bus dataset temporarily unavailable", str(error.content))
         nearby = await call("find_bus_stops", args | {"limit": 1})
+        raw = await call("read_dataset", {"dataset_uuid": server.BUS_ROUTES, "kind": "file", "resource": 1})
+        self.assertTrue(raw["cache"]["hit"])
+        self.assertEqual(raw["retrieved_at"], nearby["source"]["retrieved_at"])
+        self.assertEqual(raw["members"][0]["name"], "poles.csv")
         self.assertEqual(nearby["radius_m"], 500)
         self.assertEqual(nearby["distance_type"], "straight_line")
         self.assertEqual(nearby["stops_within_radius"], 2)

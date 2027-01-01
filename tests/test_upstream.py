@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import ssl
 import unittest
 from collections import Counter
@@ -71,6 +72,29 @@ class RetryTest(unittest.TestCase):
     def sleep(self, delay):
         self.sleeps.append(delay)
         self.now += delay
+
+    def test_timeout_defaults_and_environment_overrides(self):
+        with patch.dict(os.environ, {}, clear=True):
+            policy = RetryPolicy.from_environment()
+        self.assertEqual(policy, RetryPolicy())
+        self.assertEqual((policy.operation_timeout, policy.tool_timeout), (90, 120))
+        self.assertEqual((policy.retries, policy.backoff, policy.max_backoff), (2, 0.5, 5))
+        with patch.dict(os.environ, {"HTTP_OPERATION_TIMEOUT": "35", "MCP_TOOL_TIMEOUT": "50"}, clear=True):
+            policy = RetryPolicy.from_environment()
+        self.assertEqual((policy.operation_timeout, policy.tool_timeout), (35, 50))
+
+    def test_retry_past_old_budget_and_cap_at_remaining_tool_time(self):
+        self.open.side_effect = [http_error(429, "57"), Response()]
+        token = upstream.TOOL_DEADLINE.set(self.now + RetryPolicy().tool_timeout)
+        try:
+            with patch.object(upstream, "POLICY", RetryPolicy()):
+                self.assertEqual(fetch(URL, government_only=True)[0], b"{}")
+                self.assertEqual(self.sleeps, [57])
+                with patch.object(upstream, "run_http", return_value=(b"{}", "application/json", URL, 200)) as request:
+                    fetch(URL, government_only=True)
+                    self.assertEqual(request.call_args.args[1], 220)
+        finally:
+            upstream.TOOL_DEADLINE.reset(token)
 
     def test_transient_connection_read_and_http_failures(self):
         for error in (URLError(TimeoutError()), ConnectionResetError(), IncompleteRead(b""),
@@ -243,6 +267,40 @@ class MCPUpstreamTest(unittest.IsolatedAsyncioTestCase):
             recovered = (await client.call_tool("find_parking", arguments)).data
             self.assertFalse(recovered["sources"]["parking_details"]["cache"]["hit"])
             self.assertEqual(self.counts[("/car_park_detail", "")], 6)
+
+    async def test_raw_parking_read_retries_and_refreshes_shared_snapshot_at_its_own_ttl(self):
+        raw_arguments = {"dataset_uuid": server.PARKING_DETAILS, "kind": "api", "limit": 1}
+        parking_arguments = {"place": "官也街"}
+        async with Client(server.mcp) as client:
+            with self.assertLogs(upstream.logger, "INFO") as logs:
+                raw = (await client.call_tool("read_dataset", raw_arguments)).data
+            parking = (await client.call_tool("find_parking", parking_arguments)).data
+            source = parking["sources"]["parking_details"]
+            self.assertEqual(source["retrieved_at"], raw["retrieved_at"])
+            self.assertEqual(raw["cache"]["ttl_seconds"], 600)
+            self.assertTrue(source["cache"]["hit"])
+            self.assertEqual(source["cache"]["ttl_seconds"], 86400)
+            self.assertEqual(self.counts[("/car_park_detail", "")], 2)
+
+            self.now = 600
+            self.fail_parking = True
+            failed = await client.call_tool("read_dataset", raw_arguments, raise_on_error=False)
+            self.assertTrue(failed.is_error)
+            self.assertIn("valid XML (3 attempts)", str(failed.content))
+            self.assertEqual(self.counts[("/car_park_detail", "")], 5)
+            parking = (await client.call_tool("find_parking", parking_arguments)).data
+            self.assertEqual(parking["sources"]["parking_details"]["cache"]["age_seconds"], 600)
+            self.assertEqual(self.counts[("/car_park_detail", "")], 5)
+
+            self.fail_parking = False
+            refreshed = (await client.call_tool("read_dataset", raw_arguments)).data
+            self.assertFalse(refreshed["cache"]["hit"])
+            parking = (await client.call_tool("find_parking", parking_arguments)).data
+            source = parking["sources"]["parking_details"]
+            self.assertEqual(source["cache"]["age_seconds"], 0)
+            self.assertEqual(source["retrieved_at"], refreshed["retrieved_at"])
+            self.assertEqual(self.counts[("/car_park_detail", "")], 6)
+        self.assertTrue(any('"reason": "invalid_xml"' in row.message for row in logs.records))
 
     async def test_live_routes_partial_failure_aliases_and_expiry(self):
         with (
